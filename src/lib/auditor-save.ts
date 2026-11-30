@@ -391,6 +391,18 @@ export interface BatchFalha {
   error: string;
 }
 
+export interface BatchDuplicate {
+  fileName: string;
+  existingFileName: string;
+  existingCell: string;
+  existingCycleId: string | null;
+  existingCycleName: string;
+  existingDocumentId: string | null;
+  fac: string;
+  os: string;
+  origin: "base" | "lote" | "arquivo";
+}
+
 export interface BatchResult {
   registrados: number;
   duplicados: number;
@@ -400,6 +412,8 @@ export interface BatchResult {
   primeiroErro: string;
   /** Até 100 arquivos que não entraram, com o motivo. */
   falhasDetalhe: BatchFalha[];
+  /** Duplicados deste lote, com o local exato do arquivo já existente. */
+  duplicadosDetalhe: BatchDuplicate[];
 }
 
 const CONCURRENCY = 3;
@@ -445,6 +459,7 @@ export async function importAuditorBatch(params: {
     pendentes: 0,
     primeiroErro: "",
     falhasDetalhe: [],
+    duplicadosDetalhe: [],
   };
 
   const [fingerprints, mapaCasos] = await Promise.all([fetchAllFingerprints(), fetchCaseIdentityMap()]);
@@ -567,6 +582,14 @@ export async function importAuditorBatch(params: {
         ? getCycles().find((ciclo) => ciclo.id === existenteCicloId)?.name ?? ""
         : "";
 
+      const origem: BatchDuplicate["origin"] = duplicadoPorIdentidade
+        ? identidadesDaBase.has(identidade)
+          ? "base"
+          : "lote"
+        : presentesNaBase.has(extraction.fingerprint)
+          ? "base"
+          : "arquivo";
+
       duplicadosLote.push({
         fingerprint: extraction.fingerprint,
         file_name: file.name,
@@ -578,15 +601,20 @@ export async function importAuditorBatch(params: {
         existing_imported_at: existenteImportado,
         fac,
         os,
-        origin: duplicadoPorIdentidade
-          ? identidadesDaBase.has(identidade)
-            ? "base"
-            : "lote"
-          : presentesNaBase.has(extraction.fingerprint)
-            ? "base"
-            : "arquivo",
+        origin: origem,
       });
       resultado.duplicados += 1;
+      resultado.duplicadosDetalhe.push({
+        fileName: file.name,
+        existingFileName: existenteNome,
+        existingCell: existenteCelula,
+        existingCycleId: existenteCicloId,
+        existingCycleName: cicloExistente,
+        existingDocumentId: existenteDocumento,
+        fac,
+        os,
+        origin: origem,
+      });
       return;
     }
 

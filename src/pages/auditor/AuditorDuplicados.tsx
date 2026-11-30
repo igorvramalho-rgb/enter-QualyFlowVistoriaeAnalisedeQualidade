@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2, RefreshCw, Search, Trash2, TriangleAlert, X } from "lucide-react";
+import { ArrowRightLeft, Loader2, RefreshCw, Search, Trash2, TriangleAlert, X } from "lucide-react";
 import { AuditorShell } from "@/components/auditor/auditor-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
 import { CELLS, type CellKey } from "@/lib/auditor";
 import { useCycles } from "@/lib/cycles";
+import { MigrarDuplicadoDialogo } from "@/components/auditor/migrar-duplicado";
 import {
   buildDuplicatesWorkbook,
   deleteDuplicateUploads,
@@ -34,8 +35,8 @@ const dataBR = (valor: string | null) => {
 
 /**
  * Aba Duplicados: registro das importações que tentaram entrar com um PDF que
- * já existia. Serve para localizar os repetidos no computador e limpar o log —
- * documentos, FV/OS e células não são alterados aqui.
+ * já existia. Mostra o ciclo, a célula e o arquivo de origem e permite migrar a
+ * tratativa existente para outro ciclo; limpar o log não altera documentos.
  */
 export default function AuditorDuplicados() {
   const [linhas, setLinhas] = useState<DuplicateUpload[]>([]);
@@ -47,6 +48,7 @@ export default function AuditorDuplicados() {
   const [apagarTudo, setApagarTudo] = useState(false);
   const [busy, setBusy] = useState(false);
   const [exportando, setExportando] = useState(false);
+  const [migrarLinha, setMigrarLinha] = useState<DuplicateUpload | null>(null);
   const ciclos = useCycles();
 
   const carregar = useCallback(async () => {
@@ -70,13 +72,14 @@ export default function AuditorDuplicados() {
     if (!termo) {
       return linhas;
     }
-    return linhas.filter((linha) =>
-      [linha.fileName, linha.existingFileName, linha.fac, linha.os, linha.cycleName]
+    return linhas.filter((linha) => {
+      const nomeAtual = ciclos.find((ciclo) => ciclo.id === linha.cycleId)?.name ?? linha.cycleName;
+      return [linha.fileName, linha.existingFileName, linha.fac, linha.os, nomeAtual]
         .join(" ")
         .toLowerCase()
-        .includes(termo),
-    );
-  }, [linhas, busca]);
+        .includes(termo);
+    });
+  }, [linhas, busca, ciclos]);
 
   const alternar = (id: string) => {
     setSelecionados((anteriores) => {
@@ -91,7 +94,11 @@ export default function AuditorDuplicados() {
   };
 
   const exportar = async () => {
-    const alvos = filtradas.length > 0 ? filtradas : linhas;
+    const base = filtradas.length > 0 ? filtradas : linhas;
+    const alvos = base.map((linha) => ({
+      ...linha,
+      cycleName: ciclos.find((ciclo) => ciclo.id === linha.cycleId)?.name ?? linha.cycleName,
+    }));
     if (alvos.length === 0) {
       toast.info("Nada para exportar", { description: "Nenhum duplicado registrado." });
       return;
@@ -143,7 +150,7 @@ export default function AuditorDuplicados() {
 
   const rotuloCelula = (valor: string) => (valor ? CELLS[valor as CellKey]?.label ?? valor : "—");
   const nomeCiclo = (linha: DuplicateUpload) =>
-    linha.cycleName || ciclos.find((ciclo) => ciclo.id === linha.cycleId)?.name || "—";
+    ciclos.find((ciclo) => ciclo.id === linha.cycleId)?.name || linha.cycleName || "—";
   const todosVisiveisMarcados = filtradas.length > 0 && filtradas.every((linha) => selecionados.has(linha.id));
 
   return (
@@ -153,8 +160,7 @@ export default function AuditorDuplicados() {
           <div>
             <h1 className="text-sm font-semibold text-foreground">Duplicados</h1>
             <p className="mt-0.5 max-w-2xl text-[11px] leading-relaxed text-muted-foreground">
-              Tentativas de importar um PDF que já existia na base. A regra é <strong className="text-foreground">mesma FV e mesma OS</strong> (ex.: FV 47387 / OS 2694290011). Elas não entram na célula e não criam documento novo. Use o Excel para achar os repetidos no computador e, se quiser, limpe este registro — FV/OS,
-              documentos e células permanecem intactos.
+              Tentativas de importar um PDF que já existia na base. A regra é <strong className="text-foreground">mesma FV e mesma OS</strong> (ex.: FV 47387 / OS 2694290011). Elas não entram na célula e não criam documento novo. Abaixo você vê o ciclo, a célula e o arquivo onde cada duplicado está; use <strong className="text-foreground">Migrar de ciclo</strong> para mover a tratativa existente para o ciclo escolhido, mantendo célula e histórico. O Excel serve para localizar os repetidos no computador e, se quiser, limpar este registro.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -261,6 +267,7 @@ export default function AuditorDuplicados() {
                   <th className="px-3 py-2">Ciclo</th>
                   <th className="px-3 py-2">Módulo</th>
                   <th className="px-3 py-2">Detectado em</th>
+                  <th className="px-3 py-2">Ação</th>
                 </tr>
               </thead>
               <tbody>
@@ -294,6 +301,20 @@ export default function AuditorDuplicados() {
                     </td>
                     <td className="px-3 py-2 text-muted-foreground">{rotuloCelula(linha.existingCell)}</td>
                     <td className="auditor-num px-3 py-2 text-muted-foreground">{dataBR(linha.createdAt)}</td>
+                    <td className="px-3 py-2">
+                      <Button
+                        type="button"
+                        variant="glass"
+                        size="sm"
+                        className="h-7 px-2 text-[10px]"
+                        onClick={() => setMigrarLinha(linha)}
+                        disabled={!linha.existingDocumentId && !linha.fac && !linha.os}
+                        title="Migrar a tratativa para outro ciclo"
+                      >
+                        <ArrowRightLeft className="h-3.5 w-3.5" />
+                        Migrar
+                      </Button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -301,6 +322,29 @@ export default function AuditorDuplicados() {
           </div>
         )}
       </Card>
+
+      {migrarLinha && (
+        <MigrarDuplicadoDialogo
+          aberto
+          onOpenChange={(aberto) => {
+            if (!aberto) {
+              setMigrarLinha(null);
+            }
+          }}
+          documentId={migrarLinha.existingDocumentId}
+          fac={migrarLinha.fac}
+          os={migrarLinha.os}
+          fileName={migrarLinha.fileName}
+          existingFileName={migrarLinha.existingFileName}
+          existingCycleId={migrarLinha.cycleId}
+          existingCycleName={nomeCiclo(migrarLinha)}
+          existingCell={migrarLinha.existingCell}
+          onMigrated={() => {
+            setMigrarLinha(null);
+            void carregar();
+          }}
+        />
+      )}
 
       <Dialog open={apagarOpen} onOpenChange={setApagarOpen}>
         <DialogContent className="sm:max-w-md">

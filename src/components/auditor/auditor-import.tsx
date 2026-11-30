@@ -11,9 +11,11 @@ import {
   stopImport,
   subscribeQueue,
 } from "@/lib/auditor-queue";
-import { CELLS, type CellKey } from "@/lib/auditor";
+import { CELLS, cellLabel, type CellKey } from "@/lib/auditor";
 import { downloadCsv } from "@/lib/csv";
-import type { BatchResult } from "@/lib/auditor-save";
+import { useCycles } from "@/lib/cycles";
+import type { BatchDuplicate, BatchResult } from "@/lib/auditor-save";
+import { MigrarDuplicado } from "@/components/auditor/migrar-duplicado";
 
 /** Limite operacional por importação. */
 const MAX_FILES = 1000;
@@ -28,18 +30,21 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
   const inputRef = useRef<HTMLInputElement>(null);
   const [ocr, setOcr] = useState(false);
   const [abrirFalhas, setAbrirFalhas] = useState(false);
+  const [migrados, setMigrados] = useState<Set<string>>(new Set());
   const estado = useSyncExternalStore(subscribeQueue, getQueueState, getQueueState);
   const ultimo = useRef<BatchResult | null>(null);
+  const ciclos = useCycles();
 
   useEffect(() => {
     if (!estado.result || estado.result === ultimo.current) {
       return;
     }
     ultimo.current = estado.result;
+    setMigrados(new Set());
 
     const r = estado.result;
     const partes = [`${r.registrados} registrado(s)`];
-    if (r.duplicados) partes.push(`${r.duplicados} duplicado(s) — ver aba Duplicados`);
+    if (r.duplicados) partes.push(`${r.duplicados} duplicado(s) — localizados abaixo`);
     if (r.pendentes) partes.push(`${r.pendentes} com PDF pendente`);
     if (r.falhas) partes.push(`${r.falhas} falha(s)`);
     const descricao = r.primeiroErro ? `${partes.join(" · ")} — ${r.primeiroErro}` : partes.join(" · ");
@@ -100,6 +105,26 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
 
   const percentual = estado.total > 0 ? Math.round((estado.done / estado.total) * 100) : 0;
   const nestaCelula = estado.running && estado.cell === cell;
+
+  const duplicados = estado.result?.duplicadosDetalhe ?? [];
+  const chaveDuplicado = (item: BatchDuplicate) =>
+    item.existingDocumentId ??
+    (item.fac || item.os ? `${item.fac}|${item.os}` : item.fileName);
+  const nomeCicloDuplicado = (item: BatchDuplicate) =>
+    ciclos.find((ciclo) => ciclo.id === item.existingCycleId)?.name ||
+    item.existingCycleName ||
+    "ciclo não identificado";
+  const duplicadosVisiveis = duplicados.filter((item) => !migrados.has(chaveDuplicado(item)));
+  const duplicadosNaTela = duplicadosVisiveis.slice(0, 30);
+
+  const marcarMigrado = (item: BatchDuplicate) => {
+    setMigrados((anteriores) => {
+      const proximo = new Set(anteriores);
+      proximo.add(chaveDuplicado(item));
+      return proximo;
+    });
+    onSaved();
+  };
 
   return (
     <div className="w-full">
@@ -167,7 +192,7 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
                 <p className="text-[11px] text-muted-foreground">
                   {[
                     `${estado.result.registrados} novo(s)`,
-                    estado.result.duplicados > 0 ? `${estado.result.duplicados} duplicado(s) — ver aba Duplicados` : null,
+                    estado.result.duplicados > 0 ? `${estado.result.duplicados} duplicado(s) — localizados abaixo` : null,
                     estado.result.pendentes > 0 ? `${estado.result.pendentes} com PDF pendente` : null,
                     estado.result.falhas > 0 ? `${estado.result.falhas} com falha` : null,
                   ]
@@ -221,6 +246,77 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
                 </li>
               ))}
             </ul>
+          )}
+
+          {duplicados.length > 0 && (
+            <div className="space-y-1.5 border-t border-glass-border/50 pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                  Duplicados desta importação — veja onde cada arquivo está
+                </p>
+                <Link to="/auditor/duplicados" className="text-[10px] font-medium underline">
+                  Ver todos
+                </Link>
+              </div>
+
+              {duplicadosVisiveis.length === 0 ? (
+                <p className="text-[11px] text-muted-foreground">
+                  Todos os duplicados desta importação já foram migrados.
+                </p>
+              ) : (
+                <ul className="max-h-64 space-y-1.5 overflow-auto pr-1">
+                  {duplicadosNaTela.map((item, indice) => (
+                    <li
+                      key={`${chaveDuplicado(item)}-${indice}`}
+                      className="rounded-md border border-glass-border/50 bg-glass/30 p-2"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="truncate text-[11px] font-medium text-foreground" title={item.fileName}>
+                            {item.fileName}
+                          </p>
+                          <p className="text-[10px] leading-relaxed text-muted-foreground">
+                            {item.existingCycleName || item.existingCycleId ? (
+                              <>
+                                Já está em{" "}
+                                <strong className="text-foreground">{nomeCicloDuplicado(item)}</strong>
+                              </>
+                            ) : (
+                              <>O arquivo já existe na base, sem ciclo definido</>
+                            )}
+                            {item.existingCell ? ` · ${cellLabel(item.existingCell)}` : ""}
+                            {item.existingFileName ? ` · arquivo ${item.existingFileName}` : ""}
+                          </p>
+                          {(item.fac || item.os) && (
+                            <p className="auditor-num text-[10px] text-muted-foreground">
+                              FV/OS {[item.fac, item.os].filter(Boolean).join(" / ")}
+                            </p>
+                          )}
+                        </div>
+                        <MigrarDuplicado
+                          documentId={item.existingDocumentId}
+                          fac={item.fac}
+                          os={item.os}
+                          fileName={item.fileName}
+                          existingFileName={item.existingFileName}
+                          existingCycleId={item.existingCycleId}
+                          existingCycleName={item.existingCycleName}
+                          existingCell={item.existingCell}
+                          onMigrated={() => marcarMigrado(item)}
+                        />
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              {duplicadosVisiveis.length > duplicadosNaTela.length && (
+                <p className="text-[10px] text-muted-foreground">
+                  Mostrando {duplicadosNaTela.length} de {duplicadosVisiveis.length}. Os demais estão na
+                  aba Duplicados.
+                </p>
+              )}
+            </div>
           )}
         </Card>
       )}

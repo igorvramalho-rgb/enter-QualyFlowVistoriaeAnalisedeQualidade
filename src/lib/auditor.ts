@@ -224,6 +224,7 @@ export const EVENT_LABELS: Record<string, string> = {
   aguardando_relatorio: "Aguardando relatório",
   resposta_enviada: "Resposta enviada à AlphaGeos",
   retorno_alphageos: "Devolução da AlphaGeos",
+  migracao_ciclo: "Tratativa migrada de ciclo",
   encerrado: "Encerrado",
 };
 

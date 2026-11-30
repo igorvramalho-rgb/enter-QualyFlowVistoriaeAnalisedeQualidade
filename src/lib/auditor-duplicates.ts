@@ -1,5 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
-import { CELLS, type CellKey } from "@/lib/auditor";
+import { CELLS, STATUS_BY_CELL, invalidateAuditorCache, type CellKey } from "@/lib/auditor";
 
 /**
  * Registro de tentativas duplicadas na importação.
@@ -14,6 +14,7 @@ export interface DuplicateUpload {
   existingCell: string;
   cycleId: string | null;
   cycleName: string;
+  existingDocumentId: string | null;
   fingerprint: string;
   fac: string;
   os: string;
@@ -36,6 +37,7 @@ function paraRegistro(row: {
   existing_cell: string;
   existing_cycle_id: string | null;
   existing_cycle_name: string;
+  existing_document_id: string | null;
   fingerprint: string;
   fac: string;
   os: string;
@@ -50,6 +52,7 @@ function paraRegistro(row: {
     existingCell: row.existing_cell,
     cycleId: row.existing_cycle_id,
     cycleName: row.existing_cycle_name,
+    existingDocumentId: row.existing_document_id,
     fingerprint: row.fingerprint,
     fac: row.fac,
     os: row.os,
@@ -63,7 +66,7 @@ export async function fetchDuplicateUploads(): Promise<DuplicateUpload[]> {
   const { data, error } = await supabase
     .from("qa_duplicate_uploads")
     .select(
-      "id, file_name, existing_file_name, existing_cell, existing_cycle_id, existing_cycle_name, fingerprint, fac, os, origin, created_at, existing_imported_at",
+      "id, file_name, existing_file_name, existing_cell, existing_cycle_id, existing_cycle_name, existing_document_id, fingerprint, fac, os, origin, created_at, existing_imported_at",
     )
     .order("created_at", { ascending: false })
     .limit(5000);
@@ -120,6 +123,179 @@ const dataBR = (valor: string | null) => {
   const data = new Date(valor);
   return Number.isNaN(data.getTime()) ? "" : data.toLocaleDateString("pt-BR");
 };
+
+export interface DuplicateMigration {
+  caseId: string;
+  fromCycleId: string | null;
+  toCycleId: string;
+  alreadyThere: boolean;
+  created: boolean;
+}
+
+/**
+ * Move a tratativa do arquivo já existente para outro ciclo.
+ * A célula, os dados e o histórico são mantidos; muda apenas o ciclo.
+ * Se o documento existir sem tratativa, a tratativa é criada no ciclo escolhido.
+ */
+export async function migrateDuplicateCase(params: {
+  documentId: string | null;
+  fac?: string;
+  os?: string;
+  fromCell?: string;
+  toCycleId: string;
+}): Promise<DuplicateMigration> {
+  const documentId = params.documentId || null;
+  const fac = (params.fac ?? "").trim();
+  const os = (params.os ?? "").trim();
+  const toCycleId = params.toCycleId;
+
+  if (!toCycleId) {
+    throw new Error("Escolha o ciclo de destino.");
+  }
+  if (!documentId && !fac && !os) {
+    throw new Error("Não foi possível identificar o documento existente.");
+  }
+
+  const { data: ciclo, error: cicloError } = await supabase
+    .from("qa_cycles")
+    .select("id")
+    .eq("id", toCycleId)
+    .maybeSingle();
+  if (cicloError) {
+    throw new Error(cicloError.message);
+  }
+  if (!ciclo) {
+    throw new Error("O ciclo de destino não existe mais. Atualize a página e escolha outro.");
+  }
+
+  let caso: { id: string; cycle_id: string | null; cell: string | null } | null = null;
+
+  if (documentId) {
+    const { data, error } = await supabase
+      .from("qa_cases")
+      .select("id, cycle_id, cell")
+      .eq("document_id", documentId)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      throw new Error(error.message);
+    }
+    caso = data;
+  }
+
+  if (!caso && (fac || os)) {
+    const { data, error } = await supabase
+      .from("qa_cases")
+      .select("id, cycle_id, cell")
+      .eq("fac", fac)
+      .eq("os", os)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) {
+      throw new Error(error.message);
+    }
+    caso = data;
+  }
+
+  let created = false;
+
+  if (!caso) {
+    if (!documentId) {
+      throw new Error("Não foi possível localizar a tratativa ou o documento existente.");
+    }
+
+    const { data: documento, error: documentoError } = await supabase
+      .from("qa_documents")
+      .select("id, file_name, cell, fields")
+      .eq("id", documentId)
+      .maybeSingle();
+    if (documentoError) {
+      throw new Error(documentoError.message);
+    }
+    if (!documento) {
+      throw new Error("O documento existente não foi encontrado na base.");
+    }
+
+    const celulaCandidata = (params.fromCell || documento.cell || "nao_avaliado") as CellKey;
+    const celula: CellKey = CELLS[celulaCandidata] ? celulaCandidata : "nao_avaliado";
+    const campos = (documento.fields ?? {}) as Record<string, string>;
+    const facFinal = (String(campos.fac ?? "").trim() || fac).trim();
+    const osFinal = (String(campos.os ?? "").trim() || os).trim();
+    const situacao = STATUS_BY_CELL[celula];
+    const resultado =
+      celula === "refazer" ? "nao_conforme" : celula === "respondidos" ? "conforme" : "pendente";
+
+    const { data: criado, error: casoError } = await supabase
+      .from("qa_cases")
+      .insert({
+        document_id: documentId,
+        fac: facFinal,
+        os: osFinal,
+        address: String(campos.endereco ?? "").trim(),
+        municipality: String(campos.municipio ?? "").trim(),
+        locality: String(campos.localidade ?? "").trim(),
+        service_type: String(campos.servico ?? "").trim(),
+        contractor: String(campos.contratada ?? "").trim(),
+        analysis_status: situacao,
+        outcome: resultado,
+        cell: celula,
+        cycle_id: toCycleId,
+      })
+      .select("id")
+      .single();
+    if (casoError) {
+      throw new Error(casoError.message);
+    }
+
+    caso = { id: criado.id, cycle_id: toCycleId, cell: celula };
+    created = true;
+  }
+
+  if (!created && caso.cycle_id === toCycleId) {
+    return { caseId: caso.id, fromCycleId: caso.cycle_id, toCycleId, alreadyThere: true, created: false };
+  }
+
+  const fromCycleId = created ? null : caso.cycle_id;
+
+  if (!created) {
+    const { error: updateError } = await supabase
+      .from("qa_cases")
+      .update({ cycle_id: toCycleId, updated_at: new Date().toISOString() })
+      .eq("id", caso.id);
+    if (updateError) {
+      throw new Error(updateError.message);
+    }
+  }
+
+  const { error: eventError } = await supabase.from("qa_case_events").insert({
+    case_id: caso.id,
+    event_type: "migracao_ciclo",
+    payload: { fromCycleId, toCycleId, documentId, created } as never,
+  });
+  if (eventError) {
+    console.warn("Tratativa migrada, mas o evento não foi registrado", eventError.message);
+  }
+
+  // O arquivo deixou de ser um duplicado pendente ao entrar no ciclo escolhido.
+  const limpeza = documentId
+    ? supabase.from("qa_duplicate_uploads").delete().eq("existing_document_id", documentId)
+    : fac && os
+      ? supabase.from("qa_duplicate_uploads").delete().eq("fac", fac).eq("os", os)
+      : null;
+  if (limpeza) {
+    const { error: logError } = await limpeza;
+    if (logError) {
+      console.warn("Não foi possível limpar o registro de duplicados", logError.message);
+    }
+  }
+
+  invalidateAuditorCache();
+  window.dispatchEvent(new Event("qualyflow:refresh"));
+
+  return { caseId: caso.id, fromCycleId, toCycleId, alreadyThere: false, created };
+}
 
 /** Planilha para localizar e apagar os repetidos no computador. */
 export async function buildDuplicatesWorkbook(rows: DuplicateUpload[]): Promise<Blob> {
