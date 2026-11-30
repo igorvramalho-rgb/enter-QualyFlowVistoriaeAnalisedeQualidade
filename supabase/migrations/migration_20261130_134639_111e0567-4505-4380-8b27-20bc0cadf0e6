@@ -1,0 +1,21 @@
+create or replace function public.block_cycle_3f405f9f()
+returns trigger
+language plpgsql
+as $$
+begin
+  if new.id = '3f405f9f-2e0f-4db8-a74e-d71ceee4da3a' then
+    raise exception 'Este ciclo foi excluído e não pode ser recriado pela cópia local.'
+      using errcode = 'P0001';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists qa_cycles_block_removed_3f405f9f on public.qa_cycles;
+
+create trigger qa_cycles_block_removed_3f405f9f
+before insert on public.qa_cycles
+for each row execute function public.block_cycle_3f405f9f();
+
+delete from public.qa_cycles
+where id = '3f405f9f-2e0f-4db8-a74e-d71ceee4da3a';

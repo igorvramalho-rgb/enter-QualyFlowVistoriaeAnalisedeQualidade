@@ -1,0 +1,15 @@
+create policy qualyflow_fotos_delete_gestor
+on storage.objects
+for delete
+to authenticated
+using (
+  bucket_id = 'qualyflow-fotos'
+  and name like 'qualyflow/%'
+  and exists (
+    select 1
+    from public.qualyflow_profiles p
+    where p.user_id = auth.uid()
+      and p.role = 'gestor'
+      and p.status = 'ativo'
+  )
+);

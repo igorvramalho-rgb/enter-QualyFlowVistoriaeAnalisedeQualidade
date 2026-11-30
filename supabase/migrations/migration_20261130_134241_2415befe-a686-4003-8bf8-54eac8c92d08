@@ -1,0 +1,19 @@
+delete from public.qa_duplicate_uploads
+where existing_document_id in (
+  select document_id from public.qa_cases
+  where cycle_id = '3f405f9f-2e0f-4db8-a74e-d71ceee4da3a'
+    and document_id is not null
+);
+
+delete from public.qa_documents
+where id in (
+  select document_id from public.qa_cases
+  where cycle_id = '3f405f9f-2e0f-4db8-a74e-d71ceee4da3a'
+    and document_id is not null
+);
+
+delete from public.qa_cases
+where cycle_id = '3f405f9f-2e0f-4db8-a74e-d71ceee4da3a';
+
+delete from public.qa_cycles
+where id = '3f405f9f-2e0f-4db8-a74e-d71ceee4da3a';
