@@ -1,8 +1,16 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
-import { Download, FileUp, FileWarning, Loader2, StopCircle } from "lucide-react";
+import { Download, FileUp, FileWarning, Loader2, StopCircle, Trash2, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/components/ui/sonner";
 import {
@@ -15,6 +23,7 @@ import { CELLS, cellLabel, type CellKey } from "@/lib/auditor";
 import { downloadCsv } from "@/lib/csv";
 import { useCycles } from "@/lib/cycles";
 import type { BatchDuplicate, BatchResult } from "@/lib/auditor-save";
+import { deleteDuplicateUploadsForDetails } from "@/lib/auditor-duplicates";
 import { MigrarDuplicado } from "@/components/auditor/migrar-duplicado";
 
 /** Limite operacional por importação. */
@@ -31,6 +40,8 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
   const [ocr, setOcr] = useState(false);
   const [abrirFalhas, setAbrirFalhas] = useState(false);
   const [migrados, setMigrados] = useState<Set<string>>(new Set());
+  const [excluirOpen, setExcluirOpen] = useState(false);
+  const [excluindo, setExcluindo] = useState(false);
   const estado = useSyncExternalStore(subscribeQueue, getQueueState, getQueueState);
   const ultimo = useRef<BatchResult | null>(null);
   const ciclos = useCycles();
@@ -124,6 +135,42 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
       return proximo;
     });
     onSaved();
+  };
+
+  const excluirTodos = async () => {
+    if (duplicados.length === 0) {
+      return;
+    }
+    setExcluindo(true);
+    try {
+      const resultado = await deleteDuplicateUploadsForDetails(
+        duplicados.map((item) => ({
+          existingDocumentId: item.existingDocumentId,
+          fac: item.fac,
+          os: item.os,
+        })),
+      );
+      const partes = [`${resultado.logs} registro(s) apagado(s)`];
+      if (resultado.files > 0) {
+        partes.push(`${resultado.files} PDF(s) sem tratativa removido(s)`);
+      }
+      if (resultado.documents > 0) {
+        partes.push(`${resultado.documents} documento(s) sem tratativa apagado(s)`);
+      }
+      if (resultado.preserved > 0) {
+        partes.push(`${resultado.preserved} documento(s) com tratativa preservado(s)`);
+      }
+      toast.success("Duplicados excluídos", { description: partes.join(" · ") });
+      setMigrados(new Set(duplicados.map(chaveDuplicado)));
+      setExcluirOpen(false);
+      onSaved();
+    } catch (problema) {
+      toast.error("Não foi possível excluir", {
+        description: problema instanceof Error ? problema.message : undefined,
+      });
+    } finally {
+      setExcluindo(false);
+    }
   };
 
   return (
@@ -254,14 +301,27 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
                 <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                   Duplicados desta importação — veja onde cada arquivo está
                 </p>
-                <Link to="/auditor/duplicados" className="text-[10px] font-medium underline">
-                  Ver todos
-                </Link>
+                <div className="flex items-center gap-2">
+                  <Link to="/auditor/duplicados" className="text-[10px] font-medium underline">
+                    Ver todos
+                  </Link>
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    className="h-7 px-2 text-[10px]"
+                    onClick={() => setExcluirOpen(true)}
+                    disabled={duplicadosVisiveis.length === 0 || excluindo}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Excluir todos
+                  </Button>
+                </div>
               </div>
 
               {duplicadosVisiveis.length === 0 ? (
                 <p className="text-[11px] text-muted-foreground">
-                  Todos os duplicados desta importação já foram migrados.
+                  Nenhum duplicado pendente nesta importação.
                 </p>
               ) : (
                 <ul className="max-h-64 space-y-1.5 overflow-auto pr-1">
@@ -320,6 +380,33 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
           )}
         </Card>
       )}
+
+      <Dialog open={excluirOpen} onOpenChange={setExcluirOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Excluir todos os duplicados desta importação</DialogTitle>
+            <DialogDescription>
+              Os registros de duplicidade desta importação serão apagados. Também serão
+              removidos do armazenamento os PDFs e documentos que não têm nenhuma tratativa
+              vinculada, para liberar espaço. Documentos com tratativa são preservados.
+            </DialogDescription>
+          </DialogHeader>
+          <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[11px] text-warning">
+            <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            Se algum duplicado precisa ser migrado para outro ciclo, faça a migração antes.
+            Os PDFs sem tratativa serão apagados definitivamente; esta ação não pode ser desfeita.
+          </p>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setExcluirOpen(false)} disabled={excluindo}>
+              Cancelar
+            </Button>
+            <Button type="button" variant="destructive" onClick={() => void excluirTodos()} disabled={excluindo}>
+              {excluindo ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+              Excluir definitivamente
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

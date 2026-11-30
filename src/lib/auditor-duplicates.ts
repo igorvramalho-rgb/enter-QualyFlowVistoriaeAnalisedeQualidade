@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { CELLS, STATUS_BY_CELL, invalidateAuditorCache, type CellKey } from "@/lib/auditor";
+import { PHOTO_BUCKET } from "@/lib/photo-storage";
 
 /**
  * Registro de tentativas duplicadas na importação.
@@ -89,31 +90,183 @@ export async function countDuplicateUploads(): Promise<number> {
   return count ?? 0;
 }
 
-/** Apaga só o registro de duplicidade (documentos e células não são tocados). */
-export async function deleteDuplicateUploads(ids?: string[]): Promise<number> {
+export interface DuplicateCleanupResult {
+  logs: number;
+  documents: number;
+  files: number;
+  preserved: number;
+}
+
+interface DuplicateRowLite {
+  id: string;
+  existing_document_id: string | null;
+  fac: string;
+  os: string;
+}
+
+const chunk = <T,>(items: T[], size: number): T[][] => {
+  const partes: T[][] = [];
+  for (let indice = 0; indice < items.length; indice += size) {
+    partes.push(items.slice(indice, indice + size));
+  }
+  return partes;
+};
+
+const digitos = (valor: string) => (valor ?? "").replace(/\D/g, "");
+
+async function fetchDuplicateRows(ids?: string[]): Promise<DuplicateRowLite[]> {
+  const rows: DuplicateRowLite[] = [];
+
   if (ids && ids.length > 0) {
-    let removidos = 0;
-    for (let indice = 0; indice < ids.length; indice += 100) {
-      const lote = ids.slice(indice, indice + 100);
-      const { error } = await supabase.from("qa_duplicate_uploads").delete().in("id", lote);
+    for (const lote of chunk(ids, 100)) {
+      const { data, error } = await supabase
+        .from("qa_duplicate_uploads")
+        .select("id, existing_document_id, fac, os")
+        .in("id", lote);
       if (error) {
         throw new Error(error.message);
       }
-      removidos += lote.length;
+      rows.push(...((data ?? []) as DuplicateRowLite[]));
     }
-    return removidos;
+    return rows;
   }
 
-  const total = await countDuplicateUploads();
-  const { error } = await supabase
-    .from("qa_duplicate_uploads")
-    .delete()
-    .gte("created_at", "1970-01-01T00:00:00Z");
-
-  if (error) {
-    throw new Error(error.message);
+  for (let inicio = 0; ; inicio += 1000) {
+    const { data, error } = await supabase
+      .from("qa_duplicate_uploads")
+      .select("id, existing_document_id, fac, os")
+      .order("id", { ascending: true })
+      .range(inicio, inicio + 999);
+    if (error) {
+      throw new Error(error.message);
+    }
+    const lote = (data ?? []) as DuplicateRowLite[];
+    rows.push(...lote);
+    if (lote.length < 1000) {
+      break;
+    }
   }
-  return total;
+  return rows;
+}
+
+async function deleteByIds(ids: string[]): Promise<void> {
+  for (const lote of chunk(ids, 100)) {
+    const { error } = await supabase.from("qa_duplicate_uploads").delete().in("id", lote);
+    if (error) {
+      throw new Error(error.message);
+    }
+  }
+}
+
+/**
+ * Apaga os registros escolhidos e, de verdade, os PDFs/documentos que ficaram
+ * sem nenhuma tratativa. Documentos ligados a uma FV/OS com tratativa são
+ * preservados: o PDF deles é o arquivo válido do serviço.
+ */
+async function cleanupDuplicateRows(rows: DuplicateRowLite[]): Promise<DuplicateCleanupResult> {
+  if (rows.length === 0) {
+    return { logs: 0, documents: 0, files: 0, preserved: 0 };
+  }
+
+  const documentos = Array.from(
+    new Set(rows.map((row) => row.existing_document_id).filter((id): id is string => Boolean(id))),
+  );
+
+  const comTratativa = new Set<string>();
+  for (const lote of chunk(documentos, 100)) {
+    const { data, error } = await supabase
+      .from("qa_cases")
+      .select("document_id")
+      .in("document_id", lote);
+    if (error) {
+      throw new Error(error.message);
+    }
+    for (const caso of (data ?? []) as { document_id: string | null }[]) {
+      if (caso.document_id) {
+        comTratativa.add(caso.document_id);
+      }
+    }
+  }
+
+  const orfaos = documentos.filter((id) => !comTratativa.has(id));
+  const arquivos: { id: string; pdf_path: string }[] = [];
+
+  for (const lote of chunk(orfaos, 100)) {
+    const { data, error } = await supabase
+      .from("qa_documents")
+      .select("id, pdf_path")
+      .in("id", lote);
+    if (error) {
+      throw new Error(error.message);
+    }
+    arquivos.push(...((data ?? []) as { id: string; pdf_path: string }[]));
+  }
+
+  const caminhos = arquivos
+    .map((documento) => documento.pdf_path)
+    .filter((caminho) => Boolean(caminho) && !/^https?:|^data:|^blob:/.test(caminho));
+
+  // Primeiro remove os arquivos do armazenamento. Se a remoção falhar, nada
+  // no banco é apagado, para não perder o caminho do PDF.
+  for (const lote of chunk(Array.from(new Set(caminhos)), 100)) {
+    const { error } = await supabase.storage.from(PHOTO_BUCKET).remove(lote);
+    if (error) {
+      throw new Error(`Não foi possível apagar os PDFs: ${error.message}`);
+    }
+  }
+
+  for (const lote of chunk(orfaos, 100)) {
+    const { error } = await supabase.from("qa_documents").delete().in("id", lote);
+    if (error) {
+      throw new Error(error.message);
+    }
+  }
+
+  await deleteByIds(rows.map((row) => row.id));
+
+  invalidateAuditorCache();
+  window.dispatchEvent(new Event("qualyflow:refresh"));
+
+  return {
+    logs: rows.length,
+    documents: orfaos.length,
+    files: new Set(caminhos).size,
+    preserved: documentos.length - orfaos.length,
+  };
+}
+
+/** Apaga os registros de duplicidade e os PDFs sem tratativa vinculados. */
+export async function deleteDuplicateUploads(ids?: string[]): Promise<DuplicateCleanupResult> {
+  const rows = await fetchDuplicateRows(ids);
+  return cleanupDuplicateRows(rows);
+}
+
+/** Apaga só os duplicados desta importação (mesmos documentos/FV+OS). */
+export async function deleteDuplicateUploadsForDetails(
+  items: { existingDocumentId: string | null; fac: string; os: string }[],
+): Promise<DuplicateCleanupResult> {
+  if (items.length === 0) {
+    return { logs: 0, documents: 0, files: 0, preserved: 0 };
+  }
+
+  const porDocumento = new Set(
+    items.map((item) => item.existingDocumentId).filter((id): id is string => Boolean(id)),
+  );
+  const porIdentidade = new Set(
+    items
+      .filter((item) => item.fac || item.os)
+      .map((item) => `${digitos(item.fac)}|${digitos(item.os)}`),
+  );
+
+  const rows = await fetchDuplicateRows();
+  const alvos = rows.filter((row) => {
+    if (row.existing_document_id && porDocumento.has(row.existing_document_id)) {
+      return true;
+    }
+    return porIdentidade.has(`${digitos(row.fac)}|${digitos(row.os)}`);
+  });
+
+  return cleanupDuplicateRows(alvos);
 }
 
 const dataBR = (valor: string | null) => {
