@@ -20,6 +20,10 @@ import { toast } from "@/components/ui/sonner";
 import { CELLS, type CellKey } from "@/lib/auditor";
 import { getActiveCycleId, useCycles, type AuditCycle } from "@/lib/cycles";
 import { migrateDuplicateCase } from "@/lib/auditor-duplicates";
+import {
+  migrateDuplicateCases,
+  type DuplicateMigrationBatchResult,
+} from "@/lib/auditor-duplicates-bulk";
 
 export interface MigrarDuplicadoDados {
   documentId: string | null;
@@ -244,5 +248,137 @@ export function MigrarDuplicado({
         onMigrated={onMigrated}
       />
     </>
+  );
+}
+
+interface MigrarDuplicadosLoteDialogoProps {
+  aberto: boolean;
+  onOpenChange: (aberto: boolean) => void;
+  itens: MigrarDuplicadoDados[];
+  onMigrated: (resultado: DuplicateMigrationBatchResult) => void;
+}
+
+/** Migra vários duplicados escolhidos para um único ciclo. */
+export function MigrarDuplicadosLoteDialogo({
+  aberto,
+  onOpenChange,
+  itens,
+  onMigrated,
+}: MigrarDuplicadosLoteDialogoProps) {
+  const ciclos = useCycles();
+  const [destino, setDestino] = useState("");
+  const [migrando, setMigrando] = useState(false);
+
+  useEffect(() => {
+    if (!aberto) {
+      return;
+    }
+    const ativo = getActiveCycleId();
+    const ativoValido = ativo && ciclos.some((ciclo) => ciclo.id === ativo) ? ativo : null;
+    setDestino(ativoValido ?? ciclos[0]?.id ?? "");
+  }, [aberto, ciclos]);
+
+  const destinoNome = ciclos.find((ciclo) => ciclo.id === destino)?.name ?? "";
+
+  const migrar = async () => {
+    if (!destino) {
+      toast.error("Escolha o ciclo de destino");
+      return;
+    }
+    if (itens.length === 0) {
+      return;
+    }
+
+    setMigrando(true);
+    try {
+      const resultado = await migrateDuplicateCases(
+        itens.map((item) => ({
+          documentId: item.documentId,
+          fac: item.fac,
+          os: item.os,
+          fromCell: item.existingCell,
+          label: item.fileName,
+        })),
+        destino,
+      );
+
+      const partes = [
+        `${resultado.migrated} tratativa(s) migrada(s)`,
+        resultado.created > 0 ? `${resultado.created} criada(s)` : null,
+        resultado.alreadyThere > 0 ? `${resultado.alreadyThere} já estavam no ciclo` : null,
+        resultado.failed > 0 ? `${resultado.failed} falha(s)` : null,
+      ].filter(Boolean);
+
+      if (resultado.failed > 0) {
+        toast.warning("Migração concluída com pendências", {
+          description: `${partes.join(" · ")}${resultado.errors[0] ? ` — ${resultado.errors[0].message}` : ""}`,
+        });
+      } else {
+        toast.success("Duplicados migrados", {
+          description: `${partes.join(" · ")}. Destino: ${destinoNome || "ciclo escolhido"}.`,
+        });
+      }
+
+      onMigrated(resultado);
+      onOpenChange(false);
+    } catch (problema) {
+      toast.error("Não foi possível migrar os duplicados", {
+        description: problema instanceof Error ? problema.message : undefined,
+      });
+    } finally {
+      setMigrando(false);
+    }
+  };
+
+  return (
+    <Dialog open={aberto} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Migrar duplicados em lote</DialogTitle>
+          <DialogDescription>
+            {itens.length} duplicado(s) selecionado(s). A célula, a situação, os dados e o
+            histórico de cada tratativa são mantidos; muda apenas o ciclo.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-3 text-[11px]">
+          <div className="rounded-md border border-glass-border/60 bg-glass/30 p-2.5 text-muted-foreground">
+            As tratativas já existentes são movidas como estão. Documentos que ainda não têm
+            tratativa ganham uma no ciclo escolhido, na célula em que estavam.
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-[11px] font-medium text-foreground">Ciclo de destino</label>
+            <Select value={destino} onValueChange={setDestino} disabled={migrando || ciclos.length === 0}>
+              <SelectTrigger className="h-9">
+                <SelectValue placeholder={ciclos.length === 0 ? "Nenhum ciclo disponível" : "Escolha o ciclo"} />
+              </SelectTrigger>
+              <SelectContent>
+                {ciclos.map((ciclo) => (
+                  <SelectItem key={ciclo.id} value={ciclo.id}>
+                    {ciclo.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={migrando}>
+            Cancelar
+          </Button>
+          <Button
+            type="button"
+            variant="glow"
+            onClick={() => void migrar()}
+            disabled={migrando || !destino || ciclos.length === 0 || itens.length === 0}
+          >
+            {migrando ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRightLeft className="h-4 w-4" />}
+            {migrando ? "Migrando..." : "Migrar selecionados"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

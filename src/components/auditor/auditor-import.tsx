@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
-import { Download, FileUp, FileWarning, Loader2, StopCircle, Trash2, TriangleAlert } from "lucide-react";
+import { ArrowRightLeft, Download, FileUp, FileWarning, Loader2, StopCircle, Trash2, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Card } from "@/components/ui/card";
 import {
   Dialog,
@@ -24,7 +25,7 @@ import { downloadCsv } from "@/lib/csv";
 import { useCycles } from "@/lib/cycles";
 import type { BatchDuplicate, BatchResult } from "@/lib/auditor-save";
 import { deleteDuplicateUploadsForDetails } from "@/lib/auditor-duplicates";
-import { MigrarDuplicado } from "@/components/auditor/migrar-duplicado";
+import { MigrarDuplicado, MigrarDuplicadosLoteDialogo } from "@/components/auditor/migrar-duplicado";
 
 /** Limite operacional por importação. */
 const MAX_FILES = 1000;
@@ -40,6 +41,8 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
   const [ocr, setOcr] = useState(false);
   const [abrirFalhas, setAbrirFalhas] = useState(false);
   const [migrados, setMigrados] = useState<Set<string>>(new Set());
+  const [selecionados, setSelecionados] = useState<Set<string>>(new Set());
+  const [loteOpen, setLoteOpen] = useState(false);
   const [excluirOpen, setExcluirOpen] = useState(false);
   const [excluindo, setExcluindo] = useState(false);
   const estado = useSyncExternalStore(subscribeQueue, getQueueState, getQueueState);
@@ -52,6 +55,7 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
     }
     ultimo.current = estado.result;
     setMigrados(new Set());
+    setSelecionados(new Set());
 
     const r = estado.result;
     const partes = [`${r.registrados} registrado(s)`];
@@ -118,9 +122,10 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
   const nestaCelula = estado.running && estado.cell === cell;
 
   const duplicados = estado.result?.duplicadosDetalhe ?? [];
+  const soDigitos = (valor: string) => (valor ?? "").replace(/\D/g, "");
   const chaveDuplicado = (item: BatchDuplicate) =>
     item.existingDocumentId ??
-    (item.fac || item.os ? `${item.fac}|${item.os}` : item.fileName);
+    (item.fac || item.os ? `${soDigitos(item.fac)}|${soDigitos(item.os)}` : item.fileName);
   const nomeCicloDuplicado = (item: BatchDuplicate) =>
     ciclos.find((ciclo) => ciclo.id === item.existingCycleId)?.name ||
     item.existingCycleName ||
@@ -128,10 +133,43 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
   const duplicadosVisiveis = duplicados.filter((item) => !migrados.has(chaveDuplicado(item)));
   const duplicadosNaTela = duplicadosVisiveis.slice(0, 30);
 
+  const alternarSelecionado = (item: BatchDuplicate) => {
+    const chave = chaveDuplicado(item);
+    setSelecionados((anteriores) => {
+      const proximo = new Set(anteriores);
+      if (proximo.has(chave)) {
+        proximo.delete(chave);
+      } else {
+        proximo.add(chave);
+      }
+      return proximo;
+    });
+  };
+
+  const todosSelecionados =
+    duplicadosVisiveis.length > 0 &&
+    duplicadosVisiveis.every((item) => selecionados.has(chaveDuplicado(item)));
+
+  const alternarTodos = () => {
+    setSelecionados(
+      todosSelecionados ? new Set() : new Set(duplicadosVisiveis.map(chaveDuplicado)),
+    );
+  };
+
+  const itensLote = duplicadosVisiveis.filter((item) =>
+    selecionados.has(chaveDuplicado(item)),
+  );
+
   const marcarMigrado = (item: BatchDuplicate) => {
+    const chave = chaveDuplicado(item);
     setMigrados((anteriores) => {
       const proximo = new Set(anteriores);
-      proximo.add(chaveDuplicado(item));
+      proximo.add(chave);
+      return proximo;
+    });
+    setSelecionados((anteriores) => {
+      const proximo = new Set(anteriores);
+      proximo.delete(chave);
       return proximo;
     });
     onSaved();
@@ -162,6 +200,7 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
       }
       toast.success("Duplicados excluídos", { description: partes.join(" · ") });
       setMigrados(new Set(duplicados.map(chaveDuplicado)));
+      setSelecionados(new Set());
       setExcluirOpen(false);
       onSaved();
     } catch (problema) {
@@ -319,6 +358,27 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
                 </div>
               </div>
 
+              <div className="flex flex-wrap items-center gap-2 rounded-md border border-glass-border/60 bg-glass/30 px-2 py-1.5">
+                <Checkbox
+                  checked={todosSelecionados}
+                  onCheckedChange={() => alternarTodos()}
+                  disabled={duplicadosVisiveis.length === 0}
+                  aria-label="Selecionar todos os duplicados"
+                />
+                <span className="text-[10px] text-muted-foreground">Selecionar todos</span>
+                <Button
+                  type="button"
+                  variant="glow"
+                  size="sm"
+                  className="h-7 px-2 text-[10px]"
+                  onClick={() => setLoteOpen(true)}
+                  disabled={itensLote.length === 0 || excluindo}
+                >
+                  <ArrowRightLeft className="h-3.5 w-3.5" />
+                  Migrar selecionados ({itensLote.length})
+                </Button>
+              </div>
+
               {duplicadosVisiveis.length === 0 ? (
                 <p className="text-[11px] text-muted-foreground">
                   Nenhum duplicado pendente nesta importação.
@@ -331,7 +391,14 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
                       className="rounded-md border border-glass-border/50 bg-glass/30 p-2"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0">
+                        <div className="flex min-w-0 items-start gap-2">
+                          <Checkbox
+                            checked={selecionados.has(chaveDuplicado(item))}
+                            onCheckedChange={() => alternarSelecionado(item)}
+                            className="mt-0.5"
+                            aria-label={`Selecionar ${item.fileName}`}
+                          />
+                          <div className="min-w-0">
                           <p className="truncate text-[11px] font-medium text-foreground" title={item.fileName}>
                             {item.fileName}
                           </p>
@@ -352,6 +419,7 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
                               FV/OS {[item.fac, item.os].filter(Boolean).join(" / ")}
                             </p>
                           )}
+                          </div>
                         </div>
                         <MigrarDuplicado
                           documentId={item.existingDocumentId}
@@ -380,6 +448,30 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
           )}
         </Card>
       )}
+
+      <MigrarDuplicadosLoteDialogo
+        aberto={loteOpen}
+        onOpenChange={setLoteOpen}
+        itens={itensLote}
+        onMigrated={(resultado) => {
+          const resolvidos = new Set(resultado.resolved);
+          setMigrados((anteriores) => {
+            const proximo = new Set(anteriores);
+            for (const chave of resolvidos) {
+              proximo.add(chave);
+            }
+            return proximo;
+          });
+          setSelecionados((anteriores) => {
+            const proximo = new Set(anteriores);
+            for (const chave of resolvidos) {
+              proximo.delete(chave);
+            }
+            return proximo;
+          });
+          onSaved();
+        }}
+      />
 
       <Dialog open={excluirOpen} onOpenChange={setExcluirOpen}>
         <DialogContent className="sm:max-w-md">

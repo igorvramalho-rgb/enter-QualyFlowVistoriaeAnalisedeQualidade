@@ -17,7 +17,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
 import { CELLS, type CellKey } from "@/lib/auditor";
 import { useCycles } from "@/lib/cycles";
-import { MigrarDuplicadoDialogo } from "@/components/auditor/migrar-duplicado";
+import { MigrarDuplicadoDialogo, MigrarDuplicadosLoteDialogo } from "@/components/auditor/migrar-duplicado";
 import {
   buildDuplicatesWorkbook,
   deleteDuplicateUploads,
@@ -49,6 +49,7 @@ export default function AuditorDuplicados() {
   const [busy, setBusy] = useState(false);
   const [exportando, setExportando] = useState(false);
   const [migrarLinha, setMigrarLinha] = useState<DuplicateUpload | null>(null);
+  const [loteOpen, setLoteOpen] = useState(false);
   const ciclos = useCycles();
 
   const carregar = useCallback(async () => {
@@ -160,6 +161,18 @@ export default function AuditorDuplicados() {
   const nomeCiclo = (linha: DuplicateUpload) =>
     ciclos.find((ciclo) => ciclo.id === linha.cycleId)?.name || linha.cycleName || "—";
   const todosVisiveisMarcados = filtradas.length > 0 && filtradas.every((linha) => selecionados.has(linha.id));
+  const itensLote = linhas
+    .filter((linha) => selecionados.has(linha.id))
+    .map((linha) => ({
+      documentId: linha.existingDocumentId,
+      fac: linha.fac,
+      os: linha.os,
+      fileName: linha.fileName,
+      existingFileName: linha.existingFileName,
+      existingCycleId: linha.cycleId,
+      existingCycleName: nomeCiclo(linha),
+      existingCell: linha.existingCell,
+    }));
 
   return (
     <AuditorShell>
@@ -179,6 +192,16 @@ export default function AuditorDuplicados() {
             <Button type="button" variant="glow" size="sm" onClick={() => void exportar()} disabled={exportando || linhas.length === 0}>
               {exportando ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
               Baixar Excel
+            </Button>
+            <Button
+              type="button"
+              variant="glow"
+              size="sm"
+              onClick={() => setLoteOpen(true)}
+              disabled={selecionados.size === 0 || busy}
+            >
+              <ArrowRightLeft className="h-3.5 w-3.5" />
+              Migrar selecionados
             </Button>
             <Button
               type="button"
@@ -330,6 +353,17 @@ export default function AuditorDuplicados() {
           </div>
         )}
       </Card>
+
+      <MigrarDuplicadosLoteDialogo
+        aberto={loteOpen}
+        onOpenChange={setLoteOpen}
+        itens={itensLote}
+        onMigrated={() => {
+          setSelecionados(new Set());
+          setLoteOpen(false);
+          void carregar();
+        }}
+      />
 
       {migrarLinha && (
         <MigrarDuplicadoDialogo
