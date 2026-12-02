@@ -91,7 +91,10 @@ function draftSignature(draft: {
     geotag: draft.geotag ?? null,
     photos: Object.entries(draft.photos).map(([slot, entry]) => [
       slot,
-      entry.dataUrl.length,
+      entry.path ?? "",
+      // O dataUrl de uma foto já enviada é apenas um link assinado de exibição
+      // e muda a cada leitura; ele não faz parte do conteúdo salvo.
+      entry.path ? 0 : entry.dataUrl.length,
       entry.include,
       entry.caption ?? "",
       entry.showGeotag ?? true,
