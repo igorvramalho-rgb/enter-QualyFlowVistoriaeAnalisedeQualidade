@@ -36,7 +36,7 @@ const dataBR = (valor: string | null) => {
 /**
  * Aba Duplicados: registro das importações que tentaram entrar com um PDF que
  * já existia. Mostra o ciclo, a célula e o arquivo de origem, permite migrar a
- * tratativa existente e, ao apagar, remove os PDFs/documentos sem tratativa.
+ * tratativa existente e limpar apenas o registro de duplicidade.
  */
 export default function AuditorDuplicados() {
   const [linhas, setLinhas] = useState<DuplicateUpload[]>([]);
@@ -135,17 +135,9 @@ export default function AuditorDuplicados() {
     setBusy(true);
     try {
       const resultado = await deleteDuplicateUploads(alvos);
-      const partes = [`${resultado.logs} registro(s) de duplicidade apagado(s)`];
-      if (resultado.files > 0) {
-        partes.push(`${resultado.files} PDF(s) sem tratativa removido(s) do armazenamento`);
-      }
-      if (resultado.documents > 0) {
-        partes.push(`${resultado.documents} documento(s) sem tratativa apagado(s)`);
-      }
-      if (resultado.preserved > 0) {
-        partes.push(`${resultado.preserved} documento(s) com tratativa preservado(s)`);
-      }
-      toast.success("Duplicados apagados", { description: partes.join(" · ") });
+      toast.success("Registros de duplicidade apagados", {
+        description: `${resultado.logs} registro(s) apagado(s). Tratativas, documentos, PDFs e células foram preservados.`,
+      });
       setSelecionados(new Set());
       setApagarOpen(false);
       setApagarTudo(false);
@@ -181,7 +173,7 @@ export default function AuditorDuplicados() {
           <div>
             <h1 className="text-sm font-semibold text-foreground">Duplicados</h1>
             <p className="mt-0.5 max-w-2xl text-[11px] leading-relaxed text-muted-foreground">
-              Tentativas de importar um PDF que já existia na base. A regra é <strong className="text-foreground">mesma FV e mesma OS</strong> (ex.: FV 47387 / OS 2694290011). Elas não entram na célula e não criam documento novo. Abaixo você vê o ciclo, a célula e o arquivo onde cada duplicado está; use <strong className="text-foreground">Migrar de ciclo</strong> para mover a tratativa existente para o ciclo escolhido, mantendo célula e histórico. Ao apagar os duplicados, os PDFs e documentos sem tratativa são removidos de verdade do armazenamento; documentos com tratativa são preservados. O Excel serve para localizar os repetidos no computador.
+              Tentativas de importar um PDF que já existia na base. A regra é <strong className="text-foreground">mesma FV e mesma OS</strong> (ex.: FV 47387 / OS 2694290011). Elas não entram na célula e não criam documento novo. Abaixo você vê o ciclo, a célula e o arquivo onde cada duplicado está; use <strong className="text-foreground">Migrar de ciclo</strong> para mover a tratativa existente para o ciclo escolhido, mantendo célula e histórico. Limpar os duplicados apaga <strong className="text-foreground">somente os registros desta aba</strong>: documentos, PDFs, células e tratativas continuam intactos nos seus ciclos. O Excel serve para localizar os repetidos no computador.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -391,19 +383,20 @@ export default function AuditorDuplicados() {
       <Dialog open={apagarOpen} onOpenChange={setApagarOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>{apagarTudo ? "Apagar todos os duplicados" : "Apagar duplicados selecionados"}</DialogTitle>
+            <DialogTitle>{apagarTudo ? "Limpar todos os duplicados" : "Limpar duplicados selecionados"}</DialogTitle>
             <DialogDescription>
               {apagarTudo
                 ? `Os ${linhas.length} registros de duplicidade serão apagados.`
                 : `${selecionados.size} registro(s) de duplicidade serão apagados.`}{" "}
-              Também serão removidos do armazenamento os PDFs e documentos que não têm nenhuma
-              tratativa vinculada, para liberar espaço. Documentos com tratativa são preservados.
+              Apenas os registros desta aba serão limpos. As tratativas continuam nas suas
+              células e ciclos, com documentos, PDFs e histórico intactos.
             </DialogDescription>
           </DialogHeader>
           <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[11px] text-warning">
             <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            Se algum desses duplicados precisa ser migrado, faça a migração antes: os PDFs sem
-            tratativa serão apagados definitivamente. Esta ação não pode ser desfeita.
+            Se algum desses duplicados ainda precisa ser migrado, faça a migração antes: depois de
+            limpar o registro, ele não aparecerá mais nesta aba. A tratativa original permanece
+            na célula em que está.
           </p>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setApagarOpen(false)} disabled={busy}>
@@ -411,7 +404,7 @@ export default function AuditorDuplicados() {
             </Button>
             <Button type="button" variant="destructive" onClick={() => void apagar()} disabled={busy}>
               {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-              Apagar definitivamente
+              Limpar registros
             </Button>
           </DialogFooter>
         </DialogContent>

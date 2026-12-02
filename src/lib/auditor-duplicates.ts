@@ -1,6 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
 import { CELLS, STATUS_BY_CELL, invalidateAuditorCache, type CellKey } from "@/lib/auditor";
-import { PHOTO_BUCKET } from "@/lib/photo-storage";
 
 /**
  * Registro de tentativas duplicadas na importação.
@@ -159,89 +158,19 @@ async function deleteByIds(ids: string[]): Promise<void> {
 }
 
 /**
- * Apaga os registros escolhidos e, de verdade, os PDFs/documentos que ficaram
- * sem nenhuma tratativa. Documentos ligados a uma FV/OS com tratativa são
- * preservados: o PDF deles é o arquivo válido do serviço.
+ * Apaga somente os registros da aba Duplicados. Documentos, PDFs, células e
+ * tratativas permanecem exatamente onde estão.
  */
-async function cleanupDuplicateRows(rows: DuplicateRowLite[]): Promise<DuplicateCleanupResult> {
+export async function deleteDuplicateUploads(ids?: string[]): Promise<DuplicateCleanupResult> {
+  const rows = await fetchDuplicateRows(ids);
   if (rows.length === 0) {
     return { logs: 0, documents: 0, files: 0, preserved: 0 };
   }
-
-  const documentos = Array.from(
-    new Set(rows.map((row) => row.existing_document_id).filter((id): id is string => Boolean(id))),
-  );
-
-  const comTratativa = new Set<string>();
-  for (const lote of chunk(documentos, 100)) {
-    const { data, error } = await supabase
-      .from("qa_cases")
-      .select("document_id")
-      .in("document_id", lote);
-    if (error) {
-      throw new Error(error.message);
-    }
-    for (const caso of (data ?? []) as { document_id: string | null }[]) {
-      if (caso.document_id) {
-        comTratativa.add(caso.document_id);
-      }
-    }
-  }
-
-  const orfaos = documentos.filter((id) => !comTratativa.has(id));
-  const arquivos: { id: string; pdf_path: string }[] = [];
-
-  for (const lote of chunk(orfaos, 100)) {
-    const { data, error } = await supabase
-      .from("qa_documents")
-      .select("id, pdf_path")
-      .in("id", lote);
-    if (error) {
-      throw new Error(error.message);
-    }
-    arquivos.push(...((data ?? []) as { id: string; pdf_path: string }[]));
-  }
-
-  const caminhos = arquivos
-    .map((documento) => documento.pdf_path)
-    .filter((caminho) => Boolean(caminho) && !/^https?:|^data:|^blob:/.test(caminho));
-
-  // Primeiro remove os arquivos do armazenamento. Se a remoção falhar, nada
-  // no banco é apagado, para não perder o caminho do PDF.
-  for (const lote of chunk(Array.from(new Set(caminhos)), 100)) {
-    const { error } = await supabase.storage.from(PHOTO_BUCKET).remove(lote);
-    if (error) {
-      throw new Error(`Não foi possível apagar os PDFs: ${error.message}`);
-    }
-  }
-
-  for (const lote of chunk(orfaos, 100)) {
-    const { error } = await supabase.from("qa_documents").delete().in("id", lote);
-    if (error) {
-      throw new Error(error.message);
-    }
-  }
-
   await deleteByIds(rows.map((row) => row.id));
-
-  invalidateAuditorCache();
-  window.dispatchEvent(new Event("qualyflow:refresh"));
-
-  return {
-    logs: rows.length,
-    documents: orfaos.length,
-    files: new Set(caminhos).size,
-    preserved: documentos.length - orfaos.length,
-  };
+  return { logs: rows.length, documents: 0, files: 0, preserved: 0 };
 }
 
-/** Apaga os registros de duplicidade e os PDFs sem tratativa vinculados. */
-export async function deleteDuplicateUploads(ids?: string[]): Promise<DuplicateCleanupResult> {
-  const rows = await fetchDuplicateRows(ids);
-  return cleanupDuplicateRows(rows);
-}
-
-/** Apaga só os duplicados desta importação (mesmos documentos/FV+OS). */
+/** Apaga só os registros de duplicidade desta importação (mesmos documentos/FV+OS). */
 export async function deleteDuplicateUploadsForDetails(
   items: { existingDocumentId: string | null; fac: string; os: string }[],
 ): Promise<DuplicateCleanupResult> {
@@ -266,7 +195,11 @@ export async function deleteDuplicateUploadsForDetails(
     return porIdentidade.has(`${digitos(row.fac)}|${digitos(row.os)}`);
   });
 
-  return cleanupDuplicateRows(alvos);
+  if (alvos.length === 0) {
+    return { logs: 0, documents: 0, files: 0, preserved: 0 };
+  }
+  await deleteByIds(alvos.map((row) => row.id));
+  return { logs: alvos.length, documents: 0, files: 0, preserved: 0 };
 }
 
 const dataBR = (valor: string | null) => {

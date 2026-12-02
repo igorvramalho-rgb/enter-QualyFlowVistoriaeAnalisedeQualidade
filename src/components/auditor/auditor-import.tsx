@@ -188,17 +188,9 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
           os: item.os,
         })),
       );
-      const partes = [`${resultado.logs} registro(s) apagado(s)`];
-      if (resultado.files > 0) {
-        partes.push(`${resultado.files} PDF(s) sem tratativa removido(s)`);
-      }
-      if (resultado.documents > 0) {
-        partes.push(`${resultado.documents} documento(s) sem tratativa apagado(s)`);
-      }
-      if (resultado.preserved > 0) {
-        partes.push(`${resultado.preserved} documento(s) com tratativa preservado(s)`);
-      }
-      toast.success("Duplicados excluídos", { description: partes.join(" · ") });
+      toast.success("Registros de duplicidade apagados", {
+        description: `${resultado.logs} registro(s) apagado(s). Tratativas, documentos, PDFs e células foram preservados.`,
+      });
       setMigrados(new Set(duplicados.map(chaveDuplicado)));
       setSelecionados(new Set());
       setExcluirOpen(false);
@@ -353,7 +345,7 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
                     disabled={duplicadosVisiveis.length === 0 || excluindo}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
-                    Excluir todos
+                    Limpar registros
                   </Button>
                 </div>
               </div>
@@ -476,17 +468,17 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
       <Dialog open={excluirOpen} onOpenChange={setExcluirOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Excluir todos os duplicados desta importação</DialogTitle>
+            <DialogTitle>Limpar duplicados desta importação</DialogTitle>
             <DialogDescription>
-              Os registros de duplicidade desta importação serão apagados. Também serão
-              removidos do armazenamento os PDFs e documentos que não têm nenhuma tratativa
-              vinculada, para liberar espaço. Documentos com tratativa são preservados.
+              Os registros de duplicidade desta importação serão apagados. As tratativas
+              continuam nas suas células e ciclos, com documentos, PDFs e histórico intactos.
             </DialogDescription>
           </DialogHeader>
           <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[11px] text-warning">
             <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            Se algum duplicado precisa ser migrado para outro ciclo, faça a migração antes.
-            Os PDFs sem tratativa serão apagados definitivamente; esta ação não pode ser desfeita.
+            Se algum duplicado ainda precisa ser migrado para outro ciclo, faça a migração antes:
+            depois de limpar, ele não aparecerá mais nesta lista. A tratativa original permanece
+            na célula em que está.
           </p>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setExcluirOpen(false)} disabled={excluindo}>
@@ -494,7 +486,7 @@ export function AuditorImport({ cell, onSaved }: { cell: CellKey; onSaved: () =>
             </Button>
             <Button type="button" variant="destructive" onClick={() => void excluirTodos()} disabled={excluindo}>
               {excluindo ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-              Excluir definitivamente
+              Limpar registros
             </Button>
           </DialogFooter>
         </DialogContent>
