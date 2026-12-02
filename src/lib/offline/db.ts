@@ -194,11 +194,36 @@ export async function enqueue(request: PendingRequest): Promise<number> {
 }
 
 export async function listOutbox(): Promise<PendingRequest[]> {
-  const rows = await run<PendingRequest[]>(OUTBOX, "readonly", (store) => store.getAll());
-  if (Array.isArray(rows) && rows.length > 0) {
-    return rows;
+  const db = await openDb();
+  if (!db) {
+    return [...memory.outbox];
   }
-  return [...memory.outbox];
+  const rows = await new Promise<PendingRequest[]>((resolve) => {
+    try {
+      const tx = db.transaction(OUTBOX, "readonly");
+      const store = tx.objectStore(OUTBOX);
+      const keysRequest = store.getAllKeys();
+      const valuesRequest = store.getAll();
+      tx.oncomplete = () => {
+        const keys = (keysRequest.result ?? []) as IDBValidKey[];
+        const values = (valuesRequest.result ?? []) as PendingRequest[];
+        // A chave gerada pelo autoIncrement não faz parte do valor gravado;
+        // sem devolvê-la como `id`, removeOutbox nunca apagava o item e a
+        // mesma alteração era reenviada para sempre.
+        resolve(
+          values.map((value, index) => ({
+            ...value,
+            id: typeof keys[index] === "number" ? (keys[index] as number) : Number(keys[index]),
+          })),
+        );
+      };
+      tx.onerror = () => resolve([...memory.outbox]);
+      tx.onabort = () => resolve([...memory.outbox]);
+    } catch {
+      resolve([...memory.outbox]);
+    }
+  });
+  return rows.length > 0 ? rows : [...memory.outbox];
 }
 
 export async function removeOutbox(id: number | undefined): Promise<void> {

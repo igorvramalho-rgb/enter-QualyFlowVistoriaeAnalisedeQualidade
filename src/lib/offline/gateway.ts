@@ -643,7 +643,7 @@ async function flushOutbox(): Promise<void> {
   try {
     const pendentes = await listOutbox();
     if (pendentes.length === 0) {
-      updateStatus({ message: "" });
+      updateStatus({ message: "", failed: 0 });
       return;
     }
 
@@ -697,8 +697,13 @@ async function flushOutbox(): Promise<void> {
     await refreshPending();
 
     const restantes = (await listOutbox()).length;
-    if (done > 0 && restantes === 0) {
-      window.dispatchEvent(new Event(REFRESH_EVENT));
+    if (restantes === 0) {
+      // Nada mais na fila: não há alteração pendente nem falha a resolver.
+      updateStatus({ failed: 0, message: stopMessage });
+      if (done > 0) {
+        window.dispatchEvent(new Event(REFRESH_EVENT));
+      }
+      void refreshSnapshot(true);
     }
   } finally {
     flushing = false;

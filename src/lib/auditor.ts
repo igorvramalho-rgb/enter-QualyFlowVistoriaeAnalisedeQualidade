@@ -574,8 +574,10 @@ async function contarPorCiclo(cycleId: string): Promise<AuditorCounts> {
   let redoRows: { redo_status: string }[] = [];
   let reportRows: { status: string }[] = [];
 
-  for (let inicio = 0; inicio < caseIds.length; inicio += 500) {
-    const lote = caseIds.slice(inicio, inicio + 500);
+  // UUIDs em `in.(...)` viram uma URL enorme; lotes menores evitam que a
+  // consulta seja recusada pelo servidor/proxy (a página ficava sem status).
+  for (let inicio = 0; inicio < caseIds.length; inicio += 100) {
+    const lote = caseIds.slice(inicio, inicio + 100);
     const [redo, reports] = await Promise.all([
       supabase.from("qa_redo").select("redo_status").in("case_id", lote),
       supabase.from("qa_reports").select("status").in("case_id", lote),
