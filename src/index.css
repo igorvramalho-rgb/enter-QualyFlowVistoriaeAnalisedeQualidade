@@ -176,13 +176,14 @@
     background: hsl(var(--sheet-bg));
     color: hsl(var(--sheet-fg));
     font-family: Arial, Helvetica, "Liberation Sans", sans-serif;
-    break-after: page;
-    page-break-after: always;
-  }
-
-  .print-sheet:last-child {
     break-after: auto;
     page-break-after: auto;
+  }
+
+  /* Quebra apenas entre folhas: a última folha não gera uma página vazia. */
+  .print-sheet + .print-sheet {
+    break-before: page;
+    page-break-before: always;
   }
 
   /* Caixa externa com moldura fina, como nos PDFs modelo */
@@ -431,8 +432,19 @@ body,
     display: none !important;
   }
 
-  html.has-print-sheets #print-portal-host {
+  /* A porta usada pelo html2canvas fica absoluta fora da vista; na impressão
+     ela precisa voltar ao fluxo normal para o navegador paginar as folhas. */
+  html.has-print-sheets #print-portal-host,
+  html.has-print-sheets #print-portal-host.exporting {
     display: block !important;
+    position: static !important;
+    top: auto !important;
+    left: auto !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    z-index: auto !important;
+    background: #ffffff !important;
   }
 
   .print-sheet {
