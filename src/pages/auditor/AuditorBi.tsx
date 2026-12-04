@@ -23,6 +23,15 @@ import {
 import { AuditorShell } from "@/components/auditor/auditor-shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/sonner";
 import {
@@ -43,13 +52,14 @@ import {
   type AuditorRedo,
   type AuditorReport,
   type CaseRow,
+  type CellKey,
 } from "@/lib/auditor";
 import { savePdfBlob } from "@/lib/report-export";
 import { buildAuditorWorkbook } from "@/lib/auditor-bi-excel";
 import { buildAddressIndex } from "@/lib/address-index";
 import { useActiveCycle } from "@/lib/cycles";
 import { fetchCycleComparison, type CycleStat } from "@/lib/cycle-compare";
-import { buildBiPdf } from "@/lib/auditor-bi-pdf";
+import { buildBiPdf, type BiCell } from "@/lib/auditor-bi-pdf";
 import { downloadCsv } from "@/lib/csv";
 import { formatDateBR } from "@/lib/fields";
 
@@ -74,6 +84,116 @@ function monthKey(value: string): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
+/** Células disponíveis no recorte do relatório; "não executado" fica fora do PDF por regra do modelo. */
+const REPORT_CELL_KEYS = CELL_KEYS.filter((key) => key !== "nao_executado");
+
+interface BiReportSnapshot {
+  cells: BiCell[];
+  motivos: { motivo: string; total: number }[];
+  unicas: number;
+  resumo: string;
+  conclusao: string;
+}
+
+/**
+ * Calcula os mesmos indicadores do painel para o recorte escolhido no diálogo
+ * do relatório. Não altera os gráficos nem os filtros da tela.
+ */
+function buildBiReportSnapshot(
+  cases: CaseRow[],
+  redo: AuditorRedo[],
+  selectedCells: CellKey[] | null,
+): BiReportSnapshot {
+  const base = selectedCells
+    ? cases.filter((row) => selectedCells.includes(row.cell))
+    : cases;
+  const cellKeys = selectedCells ?? CELL_KEYS;
+  const totalBase = base.length;
+
+  const cells: BiCell[] = cellKeys.map((key) => {
+    const daCelula = base.filter((row) => row.cell === key);
+    const devolucoes = daCelula.reduce((total, row) => total + row.returnedCount, 0);
+    const pct = totalBase > 0 ? Math.round((daCelula.length / totalBase) * 100) : 0;
+
+    const servicos = new Map<string, number>();
+    daCelula.forEach((row) => {
+      const nome = row.serviceType || "Não informado";
+      servicos.set(nome, (servicos.get(nome) ?? 0) + 1);
+    });
+    const topServicos = Array.from(servicos.entries())
+      .map(([nome, total]) => ({ nome, total }))
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 3);
+
+    const frase =
+      daCelula.length === 0
+        ? "Sem registros nesta célula no recorte."
+        : `${daCelula.length} FV/OS (${pct}% do total)${
+            devolucoes > 0 ? ` e ${devolucoes} devolução(ões) da AlphaGeos` : ""
+          }. Serviço predominante: ${topServicos[0]?.nome ?? "não informado"}.`;
+
+    return {
+      key,
+      label: CELLS[key].label,
+      total: daCelula.length,
+      devolucoes,
+      pct,
+      servicos: topServicos.map((servico) => servico.nome),
+      analise: frase,
+    };
+  });
+
+  const motivosMap = new Map<string, number>();
+  base
+    .filter((row) => row.cell === "nao_avaliado")
+    .forEach((row) => {
+      const motivo = (row.motive || "Não informado").trim();
+      motivosMap.set(motivo, (motivosMap.get(motivo) ?? 0) + 1);
+    });
+  const motivos = Array.from(motivosMap.entries())
+    .map(([motivo, total]) => ({ motivo, total }))
+    .sort((a, b) => b.total - a.total);
+
+  const unicas = new Set(base.map((row) => `${row.fac}|${row.os}`)).size;
+  const valor = (key: string) => cells.find((cell) => cell.key === key)?.total ?? 0;
+  const devolucoes = base.reduce((total, row) => total + row.returnedCount, 0);
+  const refazerPendentes = redo.filter((row) => row.status !== "encerrado").length;
+  const motivoTop = motivos[0];
+  const naoAvaliadosTexto =
+    valor("nao_avaliado") > 0
+      ? ` Há ${valor("nao_avaliado")} serviço(s) não avaliado(s)${
+          motivoTop
+            ? `, sendo o motivo mais frequente "${motivoTop.motivo}" (${motivoTop.total})`
+            : ""
+        }.`
+      : "";
+
+  const selecionadasTexto = selectedCells
+    ? selectedCells
+        .map((key) => `${CELLS[key].label} (${valor(key)})`)
+        .join(", ")
+    : "";
+
+  const resumo = selectedCells
+    ? `No recorte selecionado, foram avaliadas ${unicas} FV/OS: ${selecionadasTexto}.`
+    : `Foram avaliadas ${unicas} FV/OS: ${valor("fiscalizacao")} em fiscalização, ${valor(
+        "refazer",
+      )} em refazer, ${valor("respondidos")} executados, ${valor("rpa")} em defesa técnica, ${valor(
+        "nao_avaliado",
+      )} em análise (não avaliados) e ${valor("nao_executado")} não executado(s).`;
+
+  const conclusao =
+    totalBase === 0
+      ? "Não há dados suficientes no recorte para conclusão gerencial."
+      : selectedCells
+        ? `No recorte selecionado, foram tratadas ${unicas} FV/OS.${naoAvaliadosTexto} Restam ${refazerPendentes} pendência(s) de correção e ${devolucoes} devolução(ões) da AlphaGeos a tratar. Recomenda-se acompanhamento semanal até a zeragem das pendências.`
+        : `Foram tratadas ${unicas} FV/OS no período. As células Em fiscalização (${valor(
+            "fiscalizacao",
+          )}) e Refazer (${valor("refazer")}) concentram as ações em andamento.${naoAvaliadosTexto} Restam ${refazerPendentes} pendência(s) de correção e ${devolucoes} devolução(ões) da AlphaGeos a tratar. Recomenda-se acompanhamento semanal até a zeragem das pendências.`;
+
+  return { cells, motivos, unicas, resumo, conclusao };
+}
+
 export default function AuditorBi() {
   const ciclo = useActiveCycle();
   const [cases, setCases] = useState<CaseRow[]>(() => cachedCases() ?? []);
@@ -86,6 +206,11 @@ export default function AuditorBi() {
   const [comparativo, setComparativo] = useState<CycleStat[]>([]);
   const [medicaoInicio, setMedicaoInicio] = useState("2026-10-15");
   const [pdfPronto, setPdfPronto] = useState<{ url: string; nome: string } | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [reportMode, setReportMode] = useState<"completo" | "filtros">("filtros");
+  const [reportCells, setReportCells] = useState<Set<CellKey>>(
+    () => new Set(REPORT_CELL_KEYS),
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -362,24 +487,31 @@ export default function AuditorBi() {
     }
   };
 
-  const gerarPdf = async () => {
+  const gerarPdf = async (selectedCells: CellKey[] | null) => {
+    const reportCases = selectedCells
+      ? filtrados.filter((row) => selectedCells.includes(row.cell))
+      : cases;
+
+    if (reportCases.length === 0) {
+      toast.warning("Nenhuma FV/OS no recorte selecionado", {
+        description: "Ajuste os filtros ou marque outra célula para gerar o relatório.",
+      });
+      return;
+    }
+
     setBusy(true);
     try {
+      const reportIds = new Set(reportCases.map((row) => row.id));
+      const reportRedo = redo.filter((row) => reportIds.has(row.caseId));
+      const snapshot = buildBiReportSnapshot(reportCases, reportRedo, selectedCells);
+
       const doc = buildBiPdf({
-        periodo: periodoLabel,
-        totalUnicas: unicas,
-        cells: porCelula.map((item) => ({
-          key: item.key,
-          label: item.nome,
-          total: item.total,
-          devolucoes: item.devolucoes,
-          pct: item.pct,
-          servicos: item.topServicos.map((servico) => servico.nome),
-          analise: item.frase,
-        })),
-        motivos,
-        resumo: analise,
-        conclusao,
+        periodo: selectedCells ? periodoLabel : "Ciclo completo",
+        totalUnicas: snapshot.unicas,
+        cells: snapshot.cells,
+        motivos: snapshot.motivos,
+        resumo: snapshot.resumo,
+        conclusao: snapshot.conclusao,
         medicaoInicio: medicaoLabel,
         emitidoEm: new Date().toLocaleString("pt-BR"),
       });
@@ -418,8 +550,48 @@ export default function AuditorBi() {
     }
   };
 
+  const abrirDialogoRelatorio = () => {
+    setReportMode("filtros");
+    setReportCells(new Set(REPORT_CELL_KEYS));
+    setReportOpen(true);
+  };
+
+  const alternarCelulaRelatorio = (key: CellKey, marcada: boolean) => {
+    setReportCells((anterior) => {
+      const proximo = new Set(anterior);
+      if (marcada) {
+        proximo.add(key);
+      } else {
+        proximo.delete(key);
+      }
+      return proximo;
+    });
+  };
+
+  const gerarRelatorioEscolhido = async () => {
+    if (reportMode === "filtros" && reportCells.size === 0) {
+      toast.warning("Selecione ao menos uma célula para o relatório.");
+      return;
+    }
+    const selecionadas = reportMode === "filtros" ? Array.from(reportCells) : null;
+    setReportOpen(false);
+    await gerarPdf(selecionadas);
+  };
+
   const locais = Array.from(new Set(cases.map((row) => row.locality).filter(Boolean)));
   const servicos = Array.from(new Set(cases.map((row) => row.serviceType).filter(Boolean)));
+
+  const filtrosPainel = [
+    filters.from || filters.to ? `Período: ${periodoLabel}` : "",
+    filters.locality ? `Localidade: ${filters.locality}` : "",
+    filters.service ? `Serviço: ${filters.service}` : "",
+    filters.status ? `Situação: ${ANALYSIS_STATUS[filters.status as AnalysisStatus]}` : "",
+  ].filter(Boolean);
+
+  const reportPreviewCount =
+    reportMode === "completo"
+      ? cases.length
+      : filtrados.filter((row) => reportCells.has(row.cell)).length;
 
   return (
     <AuditorShell>
@@ -438,7 +610,13 @@ export default function AuditorBi() {
             <FileSpreadsheet className="h-3.5 w-3.5" />
             Excel
           </Button>
-          <Button type="button" variant="glow" size="sm" onClick={() => void gerarPdf()} disabled={busy}>
+          <Button
+            type="button"
+            variant="glow"
+            size="sm"
+            onClick={abrirDialogoRelatorio}
+            disabled={busy || loading || cases.length === 0}
+          >
             <Download className="h-3.5 w-3.5" />
             Relatório PDF
           </Button>
@@ -713,7 +891,119 @@ export default function AuditorBi() {
         </div>
       )}
 
+      <Dialog open={reportOpen} onOpenChange={setReportOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Gerar relatório BI</DialogTitle>
+            <DialogDescription>
+              Escolha o alcance do PDF. O painel e os filtros atuais não serão alterados.
+            </DialogDescription>
+          </DialogHeader>
 
+          <div className="space-y-3">
+            <button
+              type="button"
+              onClick={() => setReportMode("completo")}
+              className={`w-full rounded-lg border p-3 text-left transition ${
+                reportMode === "completo"
+                  ? "border-primary bg-primary/5"
+                  : "border-border/70 hover:bg-glass/30"
+              }`}
+            >
+              <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <span
+                  className={`h-3.5 w-3.5 rounded-full border ${
+                    reportMode === "completo" ? "border-primary bg-primary" : "border-muted-foreground"
+                  }`}
+                />
+                Relatório completo
+              </span>
+              <span className="mt-1 block text-xs text-muted-foreground">
+                Todas as {cases.length} FV/OS do ciclo ativo, sem os filtros do painel.
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setReportMode("filtros")}
+              className={`w-full rounded-lg border p-3 text-left transition ${
+                reportMode === "filtros"
+                  ? "border-primary bg-primary/5"
+                  : "border-border/70 hover:bg-glass/30"
+              }`}
+            >
+              <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <span
+                  className={`h-3.5 w-3.5 rounded-full border ${
+                    reportMode === "filtros" ? "border-primary bg-primary" : "border-muted-foreground"
+                  }`}
+                />
+                Somente filtros selecionados
+              </span>
+              <span className="mt-1 block text-xs text-muted-foreground">
+                {filtrados.length} FV/OS nos filtros atuais do painel. Escolha as células abaixo.
+              </span>
+            </button>
+
+            {reportMode === "filtros" && (
+              <div className="space-y-3 rounded-lg border border-border/70 bg-glass/20 p-3">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Filtros do painel
+                  </p>
+                  <p className="mt-1 text-xs text-foreground">
+                    {filtrosPainel.length > 0
+                      ? filtrosPainel.join(" • ")
+                      : "Nenhum filtro de período, localidade, serviço ou situação aplicado."}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    Células do relatório
+                  </p>
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {REPORT_CELL_KEYS.map((key) => (
+                      <label
+                        key={key}
+                        className="flex items-center gap-2 rounded-md border border-border/50 px-2 py-1.5 text-xs text-foreground"
+                      >
+                        <Checkbox
+                          checked={reportCells.has(key)}
+                          onCheckedChange={(value) => alternarCelulaRelatorio(key, value === true)}
+                        />
+                        <span>{CELLS[key].label}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-[10px] text-muted-foreground">
+                    Não executado permanece fora deste relatório, como no modelo atual.
+                  </p>
+                </div>
+
+                <p className="text-xs font-medium text-foreground">
+                  {reportPreviewCount} FV/OS no recorte escolhido.
+                </p>
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="glass" onClick={() => setReportOpen(false)}>
+              Cancelar
+            </Button>
+            <Button
+              type="button"
+              variant="glow"
+              onClick={() => void gerarRelatorioEscolhido()}
+              disabled={busy || reportPreviewCount === 0}
+            >
+              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+              Gerar PDF
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </AuditorShell>
   );
 }
