@@ -87,12 +87,26 @@ function monthKey(value: string): string {
 /** Células disponíveis no recorte do relatório; "não executado" fica fora do PDF por regra do modelo. */
 const REPORT_CELL_KEYS = CELL_KEYS.filter((key) => key !== "nao_executado");
 
+interface BiReportKpis {
+  recebidas: number;
+  analisadas: number;
+  aguardando: number;
+  fiscalizacao: number;
+  relatorios: number;
+  refazerTotal: number;
+  refazerPendentes: number;
+  corrigidos: number;
+  devolucoes: number;
+  encerradas: number;
+}
+
 interface BiReportSnapshot {
   cells: BiCell[];
   motivos: { motivo: string; total: number }[];
   unicas: number;
   resumo: string;
   conclusao: string;
+  kpis: BiReportKpis;
 }
 
 /**
@@ -102,6 +116,7 @@ interface BiReportSnapshot {
 function buildBiReportSnapshot(
   cases: CaseRow[],
   redo: AuditorRedo[],
+  reports: AuditorReport[],
   selectedCells: CellKey[] | null,
 ): BiReportSnapshot {
   const base = selectedCells
@@ -156,9 +171,26 @@ function buildBiReportSnapshot(
 
   const unicas = new Set(base.map((row) => `${row.fac}|${row.os}`)).size;
   const valor = (key: string) => cells.find((cell) => cell.key === key)?.total ?? 0;
+  const porStatus = (status: AnalysisStatus) => base.filter((row) => row.status === status).length;
   const devolucoes = base.reduce((total, row) => total + row.returnedCount, 0);
   const refazerPendentes = redo.filter((row) => row.status !== "encerrado").length;
   const motivoTop = motivos[0];
+
+  const kpis: BiReportKpis = {
+    recebidas: totalBase,
+    analisadas: base.filter((row) => row.status !== "aguardando_analise").length,
+    aguardando: porStatus("aguardando_analise"),
+    fiscalizacao:
+      porStatus("encaminhado_fiscalizacao") + porStatus("aguardando_retorno_fiscal"),
+    relatorios: reports.filter((row) => row.status === "enviado").length,
+    refazerTotal: redo.length,
+    refazerPendentes,
+    corrigidos: redo.filter(
+      (row) => row.status === "corrigido_fotos" || row.status === "encerrado",
+    ).length,
+    devolucoes,
+    encerradas: porStatus("encerrado"),
+  };
   const naoAvaliadosTexto =
     valor("nao_avaliado") > 0
       ? ` Há ${valor("nao_avaliado")} serviço(s) não avaliado(s)${
@@ -191,7 +223,7 @@ function buildBiReportSnapshot(
             "fiscalizacao",
           )}) e Refazer (${valor("refazer")}) concentram as ações em andamento.${naoAvaliadosTexto} Restam ${refazerPendentes} pendência(s) de correção e ${devolucoes} devolução(ões) da AlphaGeos a tratar. Recomenda-se acompanhamento semanal até a zeragem das pendências.`;
 
-  return { cells, motivos, unicas, resumo, conclusao };
+  return { cells, motivos, unicas, resumo, conclusao, kpis };
 }
 
 export default function AuditorBi() {
@@ -207,6 +239,7 @@ export default function AuditorBi() {
   const [medicaoInicio, setMedicaoInicio] = useState("2026-10-15");
   const [pdfPronto, setPdfPronto] = useState<{ url: string; nome: string } | null>(null);
   const [reportOpen, setReportOpen] = useState(false);
+  const [exportTarget, setExportTarget] = useState<"pdf" | "excel">("pdf");
   const [reportMode, setReportMode] = useState<"completo" | "filtros">("filtros");
   const [reportCells, setReportCells] = useState<Set<CellKey>>(
     () => new Set(REPORT_CELL_KEYS),
@@ -391,20 +424,6 @@ export default function AuditorBi() {
 
   const medicaoLabel = medicaoInicio ? formatDateBR(medicaoInicio) : "não informada";
 
-  const analise = useMemo(() => {
-    if (filtrados.length === 0) {
-      return "Não há registros no período selecionado.";
-    }
-
-    const valor = (key: string) => porCelula.find((item) => item.key === key)?.total ?? 0;
-
-    return `Foram avaliadas ${unicas} FV/OS: ${valor("fiscalizacao")} em fiscalização, ${valor(
-      "refazer",
-    )} em refazer, ${valor("respondidos")} executados, ${valor("rpa")} em defesa técnica, ${valor(
-      "nao_avaliado",
-    )} em análise (não avaliados) e ${valor("nao_executado")} não executado(s).`;
-  }, [filtrados.length, unicas, porCelula]);
-
   const exportarCsv = () => {
     downloadCsv(
       `qualy-auditor-bi-${new Date().toISOString().slice(0, 10)}.csv`,
@@ -424,9 +443,25 @@ export default function AuditorBi() {
     );
   };
 
-  const exportarExcel = async () => {
+  const gerarExcel = async (selectedCells: CellKey[] | null) => {
+    const reportCases = selectedCells
+      ? filtrados.filter((row) => selectedCells.includes(row.cell))
+      : cases;
+
+    if (reportCases.length === 0) {
+      toast.warning("Nenhuma FV/OS no recorte selecionado", {
+        description: "Ajuste os filtros ou marque outra célula para gerar a planilha.",
+      });
+      return;
+    }
+
     setBusy(true);
     try {
+      const reportIds = new Set(reportCases.map((row) => row.id));
+      const reportRedo = redo.filter((row) => reportIds.has(row.caseId));
+      const reportReports = reports.filter((row) => reportIds.has(row.caseId));
+      const snapshot = buildBiReportSnapshot(reportCases, reportRedo, reportReports, selectedCells);
+
       const emissao = new Date();
       const stamp = `${String(emissao.getDate()).padStart(2, "0")}-${String(
         emissao.getMonth() + 1,
@@ -441,28 +476,28 @@ export default function AuditorBi() {
       }
 
       const enderecos = buildAddressIndex({
-        cases: filtrados,
+        cases: reportCases,
         documents: documentos,
-        reports: reportsFiltrados,
+        reports: reportReports,
       });
 
       const blob = await buildAuditorWorkbook({
         enderecos,
-        leitura: analise,
-        periodo: periodoLabel,
+        leitura: snapshot.resumo,
+        periodo: selectedCells ? periodoLabel : "Ciclo completo",
         medicao: medicaoLabel,
         emitidoEm: emissao.toLocaleString("pt-BR"),
-        kpis,
-        cells: porCelula.map((item) => ({
-          key: item.key,
-          label: item.nome,
-          total: item.total,
-          devolucoes: item.devolucoes,
-          pct: item.pct,
+        kpis: snapshot.kpis,
+        cells: snapshot.cells.map((cell) => ({
+          key: cell.key as CellKey,
+          label: cell.label,
+          total: cell.total,
+          devolucoes: cell.devolucoes,
+          pct: cell.pct,
         })),
-        cases: filtrados,
-        redo: redoFiltrado,
-        reports: reportsFiltrados,
+        cases: reportCases,
+        redo: reportRedo,
+        reports: reportReports,
         comparativo,
       });
 
@@ -476,7 +511,9 @@ export default function AuditorBi() {
       URL.revokeObjectURL(url);
 
       toast.success("Excel gerado", {
-        description: "Painel com gráficos, abas por célula e filtros — gerado no navegador, sem uso de nuvem.",
+        description: selectedCells
+          ? "Planilha gerada com o recorte escolhido — sem uso de nuvem."
+          : "Planilha completa do ciclo — sem uso de nuvem.",
       });
     } catch (problem) {
       toast.error("Falha ao gerar o Excel", {
@@ -503,7 +540,8 @@ export default function AuditorBi() {
     try {
       const reportIds = new Set(reportCases.map((row) => row.id));
       const reportRedo = redo.filter((row) => reportIds.has(row.caseId));
-      const snapshot = buildBiReportSnapshot(reportCases, reportRedo, selectedCells);
+      const reportReports = reports.filter((row) => reportIds.has(row.caseId));
+      const snapshot = buildBiReportSnapshot(reportCases, reportRedo, reportReports, selectedCells);
 
       const doc = buildBiPdf({
         periodo: selectedCells ? periodoLabel : "Ciclo completo",
@@ -550,7 +588,8 @@ export default function AuditorBi() {
     }
   };
 
-  const abrirDialogoRelatorio = () => {
+  const abrirDialogoExportacao = (target: "pdf" | "excel") => {
+    setExportTarget(target);
     setReportMode("filtros");
     setReportCells(new Set(REPORT_CELL_KEYS));
     setReportOpen(true);
@@ -568,14 +607,18 @@ export default function AuditorBi() {
     });
   };
 
-  const gerarRelatorioEscolhido = async () => {
+  const gerarArquivoEscolhido = async () => {
     if (reportMode === "filtros" && reportCells.size === 0) {
-      toast.warning("Selecione ao menos uma célula para o relatório.");
+      toast.warning("Selecione ao menos uma célula para o arquivo.");
       return;
     }
     const selecionadas = reportMode === "filtros" ? Array.from(reportCells) : null;
     setReportOpen(false);
-    await gerarPdf(selecionadas);
+    if (exportTarget === "excel") {
+      await gerarExcel(selecionadas);
+    } else {
+      await gerarPdf(selecionadas);
+    }
   };
 
   const locais = Array.from(new Set(cases.map((row) => row.locality).filter(Boolean)));
@@ -606,7 +649,13 @@ export default function AuditorBi() {
             <Download className="h-3.5 w-3.5" />
             CSV
           </Button>
-          <Button type="button" variant="glass" size="sm" onClick={() => void exportarExcel()} disabled={busy}>
+          <Button
+            type="button"
+            variant="glass"
+            size="sm"
+            onClick={() => abrirDialogoExportacao("excel")}
+            disabled={busy || loading || cases.length === 0}
+          >
             <FileSpreadsheet className="h-3.5 w-3.5" />
             Excel
           </Button>
@@ -614,7 +663,7 @@ export default function AuditorBi() {
             type="button"
             variant="glow"
             size="sm"
-            onClick={abrirDialogoRelatorio}
+            onClick={() => abrirDialogoExportacao("pdf")}
             disabled={busy || loading || cases.length === 0}
           >
             <Download className="h-3.5 w-3.5" />
@@ -894,9 +943,11 @@ export default function AuditorBi() {
       <Dialog open={reportOpen} onOpenChange={setReportOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>Gerar relatório BI</DialogTitle>
+            <DialogTitle>
+              {exportTarget === "excel" ? "Gerar planilha BI" : "Gerar relatório BI"}
+            </DialogTitle>
             <DialogDescription>
-              Escolha o alcance do PDF. O painel e os filtros atuais não serão alterados.
+              Escolha o alcance do arquivo. O painel e os filtros atuais não serão alterados.
             </DialogDescription>
           </DialogHeader>
 
@@ -916,7 +967,7 @@ export default function AuditorBi() {
                     reportMode === "completo" ? "border-primary bg-primary" : "border-muted-foreground"
                   }`}
                 />
-                Relatório completo
+                {exportTarget === "excel" ? "Planilha completa" : "Relatório completo"}
               </span>
               <span className="mt-1 block text-xs text-muted-foreground">
                 Todas as {cases.length} FV/OS do ciclo ativo, sem os filtros do painel.
@@ -960,7 +1011,7 @@ export default function AuditorBi() {
 
                 <div>
                   <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    Células do relatório
+                    Células do arquivo
                   </p>
                   <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {REPORT_CELL_KEYS.map((key) => (
@@ -977,7 +1028,7 @@ export default function AuditorBi() {
                     ))}
                   </div>
                   <p className="mt-2 text-[10px] text-muted-foreground">
-                    Não executado permanece fora deste relatório, como no modelo atual.
+                    Não executado permanece fora das células deste arquivo, como no modelo atual.
                   </p>
                 </div>
 
@@ -995,11 +1046,17 @@ export default function AuditorBi() {
             <Button
               type="button"
               variant="glow"
-              onClick={() => void gerarRelatorioEscolhido()}
+              onClick={() => void gerarArquivoEscolhido()}
               disabled={busy || reportPreviewCount === 0}
             >
-              {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
-              Gerar PDF
+              {busy ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : exportTarget === "excel" ? (
+                <FileSpreadsheet className="h-4 w-4" />
+              ) : (
+                <Download className="h-4 w-4" />
+              )}
+              {exportTarget === "excel" ? "Gerar Excel" : "Gerar PDF"}
             </Button>
           </DialogFooter>
         </DialogContent>
