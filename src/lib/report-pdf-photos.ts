@@ -78,6 +78,20 @@ async function analyzePage(page: pdfjs.PDFPageProxy, scale: number): Promise<Pag
       ctm = ctmStack.pop() ?? ctm;
       continue;
     }
+    if (fn === pdfjs.OPS.paintFormXObjectBegin) {
+      // As fotos podem estar dentro de um Form XObject; a matriz do formulário
+      // precisa entrar na posição de cada imagem.
+      ctmStack.push(ctm.slice());
+      const matrix = args[0] as number[] | null | undefined;
+      if (matrix && matrix.length === 6) {
+        ctm = pdfjs.Util.transform(ctm, matrix);
+      }
+      continue;
+    }
+    if (fn === pdfjs.OPS.paintFormXObjectEnd) {
+      ctm = ctmStack.pop() ?? ctm;
+      continue;
+    }
     if (fn === pdfjs.OPS.transform) {
       ctm = pdfjs.Util.transform(ctm, args as number[]);
       continue;
@@ -120,16 +134,20 @@ async function analyzePage(page: pdfjs.PDFPageProxy, scale: number): Promise<Pag
   const photos = placements.filter((placement) => isPhotoPlacement(placement, viewport));
   // A página certa tem as quatro fotos juntas; o texto "Foto nº" apenas ajuda.
   // Assim, uma página de rótulos sem fotos não vence a página fotográfica.
-  return {
-    page,
-    viewport,
-    placements: photos,
-    score:
-      (photos.length >= 4 ? 1000 : 0) +
-      etiquetas * 10 +
-      photos.length * 10 +
-      Math.min(photos.length, 4),
-  };
+  const score =
+    (photos.length >= 4 ? 1000 : 0) +
+    etiquetas * 10 +
+    photos.length * 10 +
+    Math.min(photos.length, 4);
+
+  console.info("[fotos-pdf] página analisada", {
+    page: page.pageNumber,
+    etiquetas,
+    fotos: photos.length,
+    score,
+  });
+
+  return { page, viewport, placements: photos, score };
 }
 
 /**
@@ -160,8 +178,16 @@ export async function extractPendenciaPhotos(pdfPath: string): Promise<string[]>
     }
 
     if (!best || best.placements.length < 4) {
+      console.warn("[fotos-pdf] nenhuma página com quatro fotos", {
+        escolhida: best?.page.pageNumber,
+        fotos: best?.placements.length ?? 0,
+      });
       throw new Error("O PDF não tem as quatro fotos no formato esperado.");
     }
+    console.info("[fotos-pdf] página escolhida", {
+      page: best.page.pageNumber,
+      fotos: best.placements.length,
+    });
 
     // As quatro maiores imagens são as fotos; ordena em grade (linha/coluna).
     const photos = [...best.placements]

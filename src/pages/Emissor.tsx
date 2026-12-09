@@ -510,6 +510,7 @@ export default function Emissor() {
           "Fotos do serviço reclamado preenchidas. O serviço executado continua manual.",
       });
     } catch (problema) {
+      console.warn("[fotos-pdf] falha ao importar", problema);
       toast.warning("Não foi possível importar as fotos do PDF", {
         description:
           problema instanceof Error
