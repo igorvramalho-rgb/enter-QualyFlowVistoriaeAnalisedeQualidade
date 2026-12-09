@@ -233,6 +233,13 @@ export async function extractPendenciaPhotos(pdfPath: string): Promise<string[]>
     }
     return images;
   } finally {
-    await pdf.destroy();
+    // PDFDocumentProxy não expõe destroy(); quem encerra documento e worker é
+    // a tarefa de carregamento. A limpeza nunca pode descartar as fotos já
+    // extraídas.
+    try {
+      await loadingTask.destroy();
+    } catch {
+      /* PDF já liberado */
+    }
   }
 }
