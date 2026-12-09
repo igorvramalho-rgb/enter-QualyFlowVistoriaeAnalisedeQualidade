@@ -5,6 +5,7 @@ import {
   Eraser,
   FileText,
   Images,
+  ImagePlus,
   MapPin,
   Info,
   Layers,
@@ -121,6 +122,7 @@ export default function Emissor() {
   const [geotag, setGeotag] = useState<GeotagSettings>({ enabled: false, defaults: emptyGeotag() });
   const [currentDraftId, setCurrentDraftId] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [buscandoFotos, setBuscandoFotos] = useState(false);
   const [preparandoImpressao, setPreparandoImpressao] = useState(false);
   const [pdfPronto, setPdfPronto] = useState<{ url: string; nome: string } | null>(null);
   const [hydrated, setHydrated] = useState(false);
@@ -406,6 +408,7 @@ export default function Emissor() {
   const ultimoTermo = useRef("");
   const importandoFotos = useRef("");
   const fotosImportadas = useRef("");
+  const autoFotos = useRef("");
 
   const handleValueChange = (fieldId: string, value: string) => {
     setValues((previous) => ({ ...previous, [fieldId]: value }));
@@ -453,28 +456,29 @@ export default function Emissor() {
    * No modelo de Pendências, as fotos 1 e 4 da página fotográfica do PDF são
    * o serviço reclamado. O serviço executado (texto e fotos) fica manual.
    */
-  const importarFotosPendencias = async (pdfPath: string) => {
+  const importarFotosPendencias = async (pdfPath: string, force = false) => {
     if (templateId !== "fiscalizar_pendencias") {
       return;
     }
     const caminho = pdfPath.trim();
-    const precisa =
-      !photos.reclamado1?.dataUrl || !photos.reclamado2?.dataUrl;
+    const precisa = force || !photos.reclamado1?.dataUrl || !photos.reclamado2?.dataUrl;
     if (
       !caminho ||
       !precisa ||
       importandoFotos.current === caminho ||
-      fotosImportadas.current === caminho
+      (!force && fotosImportadas.current === caminho)
     ) {
       return;
     }
 
     importandoFotos.current = caminho;
     try {
+      console.warn("[fotos-pdf] extraindo fotos do PDF", { pdf: caminho, force });
       const { extractPendenciaPhotos } = await import("@/lib/report-pdf-photos");
       const fotos = await extractPendenciaPhotos(caminho);
+      console.warn("[fotos-pdf] fotos localizadas", { pdf: caminho, fotos: fotos.length });
       if (fotos.length < 4) {
-        return;
+        throw new Error("O PDF não tem as quatro fotos no formato esperado.");
       }
       const [foto1, foto4] = await Promise.all([
         uploadPhoto(fotos[0]),
@@ -484,7 +488,7 @@ export default function Emissor() {
       setPhotos((anteriores) => {
         const proximo = { ...anteriores };
         let alterou = false;
-        if (!proximo.reclamado1?.dataUrl) {
+        if (force || !proximo.reclamado1?.dataUrl) {
           proximo.reclamado1 = {
             dataUrl: foto1.url,
             path: foto1.path,
@@ -493,7 +497,7 @@ export default function Emissor() {
           };
           alterou = true;
         }
-        if (!proximo.reclamado2?.dataUrl) {
+        if (force || !proximo.reclamado2?.dataUrl) {
           proximo.reclamado2 = {
             dataUrl: foto4.url,
             path: foto4.path,
@@ -521,6 +525,50 @@ export default function Emissor() {
       importandoFotos.current = "";
     }
   };
+
+  const importarFotosRef = useRef(importarFotosPendencias);
+  importarFotosRef.current = importarFotosPendencias;
+
+  // Rascunhos já preenchidos também recebem as fotos do PDF ao serem abertos.
+  useEffect(() => {
+    if (!hydrated || templateId !== "fiscalizar_pendencias") {
+      return;
+    }
+    const termo = (values.protocolo || values.os || values.fac || "").trim();
+    if (termo.length < 4) {
+      return;
+    }
+    if (photos.reclamado1?.dataUrl && photos.reclamado2?.dataUrl) {
+      return;
+    }
+    if (autoFotos.current === termo) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      if (autoFotos.current === termo) {
+        return;
+      }
+      autoFotos.current = termo;
+      void lookupReportData(termo)
+        .then((achado) => {
+          if (achado?.pdfPath) {
+            void importarFotosRef.current(achado.pdfPath);
+          }
+        })
+        .catch(() => undefined);
+    }, 900);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    hydrated,
+    templateId,
+    values.protocolo,
+    values.os,
+    values.fac,
+    photos.reclamado1?.dataUrl,
+    photos.reclamado2?.dataUrl,
+  ]);
 
   const buildDraft = (id?: string): ReportDraft => {
     const now = new Date().toISOString();
@@ -658,6 +706,36 @@ export default function Emissor() {
       toast.error("Não foi possível atualizar", {
         description: error instanceof Error ? error.message : undefined,
       });
+    }
+  };
+
+  const buscarFotosDoPdf = async () => {
+    if (templateId !== "fiscalizar_pendencias") {
+      return;
+    }
+    const termo = (values.protocolo || values.os || values.fac || "").trim();
+    if (termo.length < 4) {
+      toast.info("Informe a FV, OS ou protocolo para buscar as fotos.");
+      return;
+    }
+
+    setBuscandoFotos(true);
+    try {
+      const achado = await lookupReportData(termo);
+      if (!achado) {
+        toast.warning("Nenhum cadastro encontrado para este número", { description: termo });
+        return;
+      }
+      if (!achado.pdfPath) {
+        toast.warning("O PDF desta FV/OS não está disponível", {
+          description: "As fotos precisam ser anexadas manualmente.",
+        });
+        return;
+      }
+      fotosImportadas.current = "";
+      await importarFotosPendencias(achado.pdfPath, true);
+    } finally {
+      setBuscandoFotos(false);
     }
   };
 
@@ -948,6 +1026,21 @@ export default function Emissor() {
                 <Plus className="h-4 w-4" />
                 Novo relatório
               </Button>
+              {templateId === "fiscalizar_pendencias" && (
+                <Button
+                  type="button"
+                  variant="glass"
+                  onClick={() => void buscarFotosDoPdf()}
+                  disabled={buscandoFotos}
+                >
+                  {buscandoFotos ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <ImagePlus className="h-4 w-4" />
+                  )}
+                  Fotos do PDF
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="glass"
