@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRightLeft, Loader2, RefreshCw, Search, Trash2, TriangleAlert, X } from "lucide-react";
 import { AuditorShell } from "@/components/auditor/auditor-shell";
 import { Badge } from "@/components/ui/badge";
@@ -51,16 +51,25 @@ export default function AuditorDuplicados() {
   const [migrarLinha, setMigrarLinha] = useState<DuplicateUpload | null>(null);
   const [loteOpen, setLoteOpen] = useState(false);
   const ciclos = useCycles();
+  const carregarSeq = useRef(0);
 
   const carregar = useCallback(async () => {
+    const seq = ++carregarSeq.current;
     setCarregando(true);
     try {
-      setLinhas(await fetchDuplicateUploads());
-      setErro("");
+      const dados = await fetchDuplicateUploads();
+      if (seq === carregarSeq.current) {
+        setLinhas(dados);
+        setErro("");
+      }
     } catch (problema) {
-      setErro(problema instanceof Error ? problema.message : "Falha ao carregar os duplicados");
+      if (seq === carregarSeq.current) {
+        setErro(problema instanceof Error ? problema.message : "Falha ao carregar os duplicados");
+      }
     } finally {
-      setCarregando(false);
+      if (seq === carregarSeq.current) {
+        setCarregando(false);
+      }
     }
   }, []);
 
@@ -132,12 +141,16 @@ export default function AuditorDuplicados() {
       return;
     }
 
+    const idsAlvo = new Set(apagarTudo ? linhas.map((linha) => linha.id) : alvos ?? []);
     setBusy(true);
     try {
       const resultado = await deleteDuplicateUploads(alvos);
       toast.success("Registros de duplicidade apagados", {
-        description: `${resultado.logs} registro(s) apagado(s). Tratativas, documentos, PDFs e células foram preservados.`,
+        description: `${resultado.logs > 0 ? resultado.logs : idsAlvo.size} registro(s) removido(s) desta aba. Tratativas, documentos, PDFs e células foram preservados.`,
       });
+      // A tela é atualizada antes da nova consulta: mesmo que a leitura da
+      // nuvem/cópia local demore, os registros removidos não reaparecem.
+      setLinhas((anteriores) => anteriores.filter((linha) => !idsAlvo.has(linha.id)));
       setSelecionados(new Set());
       setApagarOpen(false);
       setApagarTudo(false);

@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { CELLS, STATUS_BY_CELL, invalidateAuditorCache, type CellKey } from "@/lib/auditor";
+import { clearRows, readRows, writeRows } from "@/lib/offline/db";
 
 /**
  * Registro de tentativas duplicadas na importação.
@@ -158,15 +159,44 @@ async function deleteByIds(ids: string[]): Promise<void> {
 }
 
 /**
+ * A cópia local pode continuar mostrando os duplicados depois que a nuvem já
+ * foi limpa. Remove os mesmos registros do snapshot offline para a aba ficar
+ * realmente vazia também quando a nuvem estiver pausada.
+ */
+async function removeLocalDuplicateRows(ids?: string[]): Promise<void> {
+  try {
+    if (!ids) {
+      await clearRows("qa_duplicate_uploads");
+      return;
+    }
+    const alvo = new Set(ids);
+    const locais = await readRows<{ id?: string }>("qa_duplicate_uploads");
+    if (locais.length === 0) {
+      return;
+    }
+    const restantes = locais.filter((row) => !row.id || !alvo.has(String(row.id)));
+    if (restantes.length !== locais.length) {
+      await writeRows("qa_duplicate_uploads", restantes);
+    }
+  } catch {
+    /* a cópia local é apenas contingência; a nuvem já foi limpa */
+  }
+}
+
+/**
  * Apaga somente os registros da aba Duplicados. Documentos, PDFs, células e
  * tratativas permanecem exatamente onde estão.
  */
 export async function deleteDuplicateUploads(ids?: string[]): Promise<DuplicateCleanupResult> {
   const rows = await fetchDuplicateRows(ids);
   if (rows.length === 0) {
+    // A nuvem já não tem os registros, mas a tela pode estar mostrando a
+    // cópia local antiga. Limpa essa cópia para a aba ficar vazia.
+    await removeLocalDuplicateRows(ids);
     return { logs: 0, documents: 0, files: 0, preserved: 0 };
   }
   await deleteByIds(rows.map((row) => row.id));
+  await removeLocalDuplicateRows(ids);
   return { logs: rows.length, documents: 0, files: 0, preserved: 0 };
 }
 
@@ -199,6 +229,7 @@ export async function deleteDuplicateUploadsForDetails(
     return { logs: 0, documents: 0, files: 0, preserved: 0 };
   }
   await deleteByIds(alvos.map((row) => row.id));
+  await removeLocalDuplicateRows(alvos.map((row) => row.id));
   return { logs: alvos.length, documents: 0, files: 0, preserved: 0 };
 }
 
