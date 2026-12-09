@@ -517,7 +517,11 @@ export default function Emissor() {
     aplicar("os", achado.os);
     aplicar("endereco", achado.address);
     aplicar("servicoExda", achado.serviceType);
-    aplicar("servicoExecutado", achado.serviceType);
+    // No modelo "Fiscalizar Pendências", o serviço do PDF é o reclamado.
+    // O serviço executado é a informação nova do operador e fica manual.
+    if (templateId !== "fiscalizar_pendencias") {
+      aplicar("servicoExecutado", achado.serviceType);
+    }
     aplicar("polo", achado.locality);
     aplicar("contratada", achado.contractor);
     aplicar("data", achado.date);
