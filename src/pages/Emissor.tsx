@@ -23,7 +23,7 @@ import { ReportForm } from "@/components/emissores/report-form";
 import { TemplatePickerCard } from "@/components/emissores/template-picker";
 import { PrintPortal } from "@/components/report/print-portal";
 import { ReportDocumentView } from "@/components/report/report-document-view";
-import { signPhotoUrls } from "@/lib/photo-storage";
+import { signPhotoUrls, uploadPhoto } from "@/lib/photo-storage";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -404,6 +404,8 @@ export default function Emissor() {
 
   const lookupTimer = useRef<number | null>(null);
   const ultimoTermo = useRef("");
+  const importandoFotos = useRef("");
+  const fotosImportadas = useRef("");
 
   const handleValueChange = (fieldId: string, value: string) => {
     setValues((previous) => ({ ...previous, [fieldId]: value }));
@@ -445,6 +447,78 @@ export default function Emissor() {
       }
       return { ...previous, [slotId]: entry };
     });
+  };
+
+  /**
+   * No modelo de Pendências, as fotos 1 e 4 da página fotográfica do PDF são
+   * o serviço reclamado. O serviço executado (texto e fotos) fica manual.
+   */
+  const importarFotosPendencias = async (pdfPath: string) => {
+    if (templateId !== "fiscalizar_pendencias") {
+      return;
+    }
+    const caminho = pdfPath.trim();
+    const precisa =
+      !photos.reclamado1?.dataUrl || !photos.reclamado2?.dataUrl;
+    if (
+      !caminho ||
+      !precisa ||
+      importandoFotos.current === caminho ||
+      fotosImportadas.current === caminho
+    ) {
+      return;
+    }
+
+    importandoFotos.current = caminho;
+    try {
+      const { extractPendenciaPhotos } = await import("@/lib/report-pdf-photos");
+      const fotos = await extractPendenciaPhotos(caminho);
+      if (fotos.length < 4) {
+        return;
+      }
+      const [foto1, foto4] = await Promise.all([
+        uploadPhoto(fotos[0]),
+        uploadPhoto(fotos[3]),
+      ]);
+
+      setPhotos((anteriores) => {
+        const proximo = { ...anteriores };
+        let alterou = false;
+        if (!proximo.reclamado1?.dataUrl) {
+          proximo.reclamado1 = {
+            dataUrl: foto1.url,
+            path: foto1.path,
+            include: true,
+            showGeotag: false,
+          };
+          alterou = true;
+        }
+        if (!proximo.reclamado2?.dataUrl) {
+          proximo.reclamado2 = {
+            dataUrl: foto4.url,
+            path: foto4.path,
+            include: true,
+            showGeotag: false,
+          };
+          alterou = true;
+        }
+        return alterou ? proximo : anteriores;
+      });
+      fotosImportadas.current = caminho;
+      toast.success("Fotos 1 e 4 importadas do PDF", {
+        description:
+          "Fotos do serviço reclamado preenchidas. O serviço executado continua manual.",
+      });
+    } catch (problema) {
+      toast.warning("Não foi possível importar as fotos do PDF", {
+        description:
+          problema instanceof Error
+            ? problema.message
+            : "Adicione as fotos manualmente no relatório.",
+      });
+    } finally {
+      importandoFotos.current = "";
+    }
   };
 
   const buildDraft = (id?: string): ReportDraft => {
@@ -557,6 +631,10 @@ export default function Emissor() {
       });
     } else {
       toast.info("Cadastro localizado, mas nada novo para preencher", { description: resumo });
+    }
+
+    if (templateId === "fiscalizar_pendencias" && achado.pdfPath) {
+      void importarFotosPendencias(achado.pdfPath);
     }
   };
 

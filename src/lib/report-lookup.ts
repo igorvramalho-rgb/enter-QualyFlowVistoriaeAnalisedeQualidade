@@ -23,6 +23,8 @@ export interface ReportLookup {
   situacao: string;
   prazo: string;
   origem: string;
+  /** PDF do documento no armazenamento (usado para importar as fotos). */
+  pdfPath: string;
 }
 
 function valor(fields: Record<string, string> | null | undefined, chave: string): string {
@@ -62,9 +64,9 @@ export async function lookupReportData(term: string): Promise<ReportLookup | nul
     consultas.push(
       supabase.from("qa_cases").select(colunasCaso).eq("fac", valorTermo).limit(1).then((r) => ({ data: r.data?.[0] ?? null })),
       supabase.from("qa_cases").select(colunasCaso).eq("os", valorTermo).limit(1).then((r) => ({ data: r.data?.[0] ?? null })),
-      supabase.from("qa_documents").select("fields").eq("fields->>fac", valorTermo).limit(2).then((r) => ({ data: r.data ?? [] })),
-      supabase.from("qa_documents").select("fields").eq("fields->>os", valorTermo).limit(2).then((r) => ({ data: r.data ?? [] })),
-      supabase.from("qa_documents").select("fields").eq("fields->>protocoloSgz", valorTermo).limit(2).then((r) => ({ data: r.data ?? [] })),
+      supabase.from("qa_documents").select("id, pdf_path, fields").eq("fields->>fac", valorTermo).limit(2).then((r) => ({ data: r.data ?? [] })),
+      supabase.from("qa_documents").select("id, pdf_path, fields").eq("fields->>os", valorTermo).limit(2).then((r) => ({ data: r.data ?? [] })),
+      supabase.from("qa_documents").select("id, pdf_path, fields").eq("fields->>protocoloSgz", valorTermo).limit(2).then((r) => ({ data: r.data ?? [] })),
     );
   }
 
@@ -82,6 +84,7 @@ export async function lookupReportData(term: string): Promise<ReportLookup | nul
     situacao: "",
     prazo: "",
     origem: "",
+    pdfPath: "",
   };
 
   const preencher = (campo: keyof ReportLookup, novo: string) => {
@@ -119,12 +122,17 @@ export async function lookupReportData(term: string): Promise<ReportLookup | nul
 
   // 2) PDFs importados (têm data de avaliação, endereço e protocolo SGZ)
   for (const item of resultados) {
-    const lista = item.data as { fields?: Record<string, string> }[] | undefined;
+    const lista = item.data as
+      | { id?: string; pdf_path?: string; fields?: Record<string, string> }[]
+      | undefined;
     if (!Array.isArray(lista)) {
       continue;
     }
     for (const doc of lista) {
       const campos = doc?.fields ?? {};
+      if (!encontrado.pdfPath && doc.pdf_path) {
+        encontrado.pdfPath = doc.pdf_path;
+      }
       preencher("fac", valor(campos, "fac"));
       preencher("os", valor(campos, "os"));
       preencher("address", valor(campos, "endereco"));
