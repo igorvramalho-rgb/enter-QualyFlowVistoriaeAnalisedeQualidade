@@ -1,0 +1,146 @@
+-- Etapa SST 2C: congela o requisito de aprovação no documento emitido.
+-- Evita que a edição posterior de um modelo altere as regras de aprovação de documentos existentes.
+
+alter table public.sst_documents
+  add column if not exists approval_requirement text not null default 'manager'
+    check (approval_requirement in ('none', 'manager', 'professional'));
+alter table public.sst_documents
+  add column if not exists requires_professional_review boolean not null default false;
+
+create or replace function public.sst_create_document(
+  p_company_id uuid,
+  p_unit_id uuid,
+  p_model_id uuid,
+  p_title text,
+  p_data jsonb,
+  p_context jsonb default '{}'::jsonb,
+  p_change_note text default 'Versão inicial'
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_id uuid;
+  v_model_name text;
+  v_requirement text;
+  v_professional boolean;
+  v_title text;
+  v_context jsonb;
+begin
+  if not public.core_can_manage_sst_company(p_company_id) then
+    raise exception 'Sem permissão para emitir documentos nesta empresa.' using errcode = '42501';
+  end if;
+  v_title := btrim(coalesce(p_title, ''));
+  if length(v_title) = 0 then
+    raise exception 'Informe um título para o documento.' using errcode = '22023';
+  end if;
+  if p_data is null or jsonb_typeof(p_data) <> 'object' then
+    raise exception 'Os dados do documento devem ser um objeto JSON.' using errcode = '22023';
+  end if;
+  v_context := coalesce(p_context, '{}'::jsonb);
+  if jsonb_typeof(v_context) <> 'object' then
+    raise exception 'O contexto do documento deve ser um objeto JSON.' using errcode = '22023';
+  end if;
+
+  select m.name, m.approval_requirement, c.requires_professional_review
+    into v_model_name, v_requirement, v_professional
+  from public.sst_doc_models m
+  join public.sst_doc_categories c on c.id = m.category_id
+  where m.id = p_model_id
+    and m.is_active
+    and (m.company_id is null or m.company_id = p_company_id);
+  if v_model_name is null then
+    raise exception 'Modelo documental não disponível para esta empresa.' using errcode = '23503';
+  end if;
+
+  if p_unit_id is not null and not exists (
+    select 1 from public.core_units u where u.id = p_unit_id and u.company_id = p_company_id
+  ) then
+    raise exception 'Unidade não pertence à empresa.' using errcode = '23503';
+  end if;
+
+  insert into public.sst_documents (
+    company_id, unit_id, model_id, model_name, title, status, current_version,
+    approval_requirement, requires_professional_review, created_by, updated_by
+  ) values (
+    p_company_id, p_unit_id, p_model_id, v_model_name, v_title, 'rascunho', 1,
+    v_requirement, coalesce(v_professional, false), auth.uid(), auth.uid()
+  ) returning id into v_id;
+
+  insert into public.sst_document_versions (
+    document_id, company_id, version, title, data, context, status, change_note, created_by
+  ) values (
+    v_id, p_company_id, 1, v_title, p_data, v_context, 'rascunho',
+    coalesce(nullif(btrim(p_change_note), ''), 'Versão inicial'), auth.uid()
+  );
+
+  return v_id;
+end;
+$$;
+
+create or replace function public.sst_approve_document(
+  p_document_id uuid,
+  p_note text default null
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_doc public.sst_documents%rowtype;
+  v_ver public.sst_document_versions%rowtype;
+  v_next integer;
+begin
+  select * into v_doc from public.sst_documents where id = p_document_id for update;
+  if not found then
+    raise exception 'Documento não encontrado.' using errcode = 'P0002';
+  end if;
+  if not public.core_can_manage_sst_company(v_doc.company_id) then
+    raise exception 'Sem permissão para aprovar documentos desta empresa.' using errcode = '42501';
+  end if;
+
+  if v_doc.requires_professional_review or v_doc.approval_requirement = 'professional' then
+    raise exception 'Laudos e avaliações técnicas exigem validação profissional habilitada; o sistema não registra aprovação automática.' using errcode = '42501';
+  end if;
+  if v_doc.approval_requirement is distinct from 'manager' then
+    raise exception 'Este modelo não possui requisito de aprovação por gestor.' using errcode = '42501';
+  end if;
+  if v_doc.status = 'aprovado' then
+    raise exception 'Documento já aprovado nesta versão.' using errcode = '22023';
+  end if;
+
+  select * into v_ver from public.sst_document_versions
+  where document_id = p_document_id and version = v_doc.current_version;
+  if not found then
+    raise exception 'Versão atual do documento não encontrada.' using errcode = 'P0002';
+  end if;
+
+  v_next := v_doc.current_version + 1;
+  insert into public.sst_document_versions (
+    document_id, company_id, version, title, data, context, status, change_note, created_by
+  ) values (
+    p_document_id, v_doc.company_id, v_next, v_ver.title, v_ver.data, v_ver.context, 'aprovado',
+    coalesce(nullif(btrim(p_note), ''), 'Aprovação registrada'), auth.uid()
+  );
+
+  update public.sst_documents
+  set status = 'aprovado',
+      current_version = v_next,
+      approved_by = auth.uid(),
+      approved_at = now(),
+      approval_note = nullif(btrim(p_note), ''),
+      updated_by = auth.uid(),
+      updated_at = now()
+  where id = p_document_id;
+
+  return v_next;
+end;
+$$;
+
+revoke all on function public.sst_create_document(uuid, uuid, uuid, text, jsonb, jsonb, text) from public;
+revoke all on function public.sst_approve_document(uuid, text) from public;
+grant execute on function public.sst_create_document(uuid, uuid, uuid, text, jsonb, jsonb, text) to authenticated;
+grant execute on function public.sst_approve_document(uuid, text) to authenticated;

@@ -4270,6 +4270,742 @@ export type Database = {
         }
         Relationships: []
       }
+      sst_activities: {
+        Row: {
+          code: string | null
+          company_id: string
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          name: string
+          status: string
+          unit_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          code?: string | null
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name: string
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          code?: string | null
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name?: string
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_activities_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_activities_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_activities_unit_id_company_id_fkey"
+            columns: ["unit_id", "company_id"]
+            referencedRelation: "core_units"
+            referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
+      sst_doc_categories: {
+        Row: {
+          created_at: string
+          description: string | null
+          id: string
+          name: string
+          requires_professional_review: boolean
+          slug: string
+          sort_order: number
+        }
+        Insert: {
+          created_at?: string
+          description?: string | null
+          id?: string
+          name: string
+          requires_professional_review?: boolean
+          slug: string
+          sort_order?: number
+        }
+        Update: {
+          created_at?: string
+          description?: string | null
+          id?: string
+          name?: string
+          requires_professional_review?: boolean
+          slug?: string
+          sort_order?: number
+        }
+        Relationships: []
+      }
+      sst_doc_models: {
+        Row: {
+          applicability: string | null
+          approval_requirement: string
+          based_on_model_id: string | null
+          category_id: string
+          company_id: string | null
+          created_at: string
+          created_by: string | null
+          fields: Json
+          id: string
+          is_active: boolean
+          legal_references: string | null
+          name: string
+          purpose: string | null
+          responsible_name: string | null
+          template_key: string | null
+          updated_at: string
+        }
+        Insert: {
+          applicability?: string | null
+          approval_requirement?: string
+          based_on_model_id?: string | null
+          category_id: string
+          company_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          fields?: Json
+          id?: string
+          is_active?: boolean
+          legal_references?: string | null
+          name: string
+          purpose?: string | null
+          responsible_name?: string | null
+          template_key?: string | null
+          updated_at?: string
+        }
+        Update: {
+          applicability?: string | null
+          approval_requirement?: string
+          based_on_model_id?: string | null
+          category_id?: string
+          company_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          fields?: Json
+          id?: string
+          is_active?: boolean
+          legal_references?: string | null
+          name?: string
+          purpose?: string | null
+          responsible_name?: string | null
+          template_key?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_doc_models_based_on_model_id_fkey"
+            columns: ["based_on_model_id"]
+            referencedRelation: "sst_doc_models"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_doc_models_category_id_fkey"
+            columns: ["category_id"]
+            referencedRelation: "sst_doc_categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_doc_models_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_doc_models_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
+      sst_document_versions: {
+        Row: {
+          change_note: string | null
+          company_id: string
+          context: Json
+          created_at: string
+          created_by: string | null
+          data: Json
+          document_id: string
+          id: string
+          status: string
+          title: string
+          version: number
+        }
+        Insert: {
+          change_note?: string | null
+          company_id: string
+          context?: Json
+          created_at?: string
+          created_by?: string | null
+          data?: Json
+          document_id: string
+          id?: string
+          status: string
+          title: string
+          version: number
+        }
+        Update: {
+          change_note?: string | null
+          company_id?: string
+          context?: Json
+          created_at?: string
+          created_by?: string | null
+          data?: Json
+          document_id?: string
+          id?: string
+          status?: string
+          title?: string
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_document_versions_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_document_versions_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_document_versions_document_id_fkey"
+            columns: ["document_id"]
+            referencedRelation: "sst_documents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sst_documents: {
+        Row: {
+          approval_note: string | null
+          approval_requirement: string
+          approved_at: string | null
+          approved_by: string | null
+          company_id: string
+          created_at: string
+          created_by: string | null
+          current_version: number
+          id: string
+          model_id: string
+          model_name: string
+          requires_professional_review: boolean
+          status: string
+          title: string
+          unit_id: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          approval_note?: string | null
+          approval_requirement?: string
+          approved_at?: string | null
+          approved_by?: string | null
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          current_version?: number
+          id?: string
+          model_id: string
+          model_name: string
+          requires_professional_review?: boolean
+          status?: string
+          title: string
+          unit_id?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          approval_note?: string | null
+          approval_requirement?: string
+          approved_at?: string | null
+          approved_by?: string | null
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          current_version?: number
+          id?: string
+          model_id?: string
+          model_name?: string
+          requires_professional_review?: boolean
+          status?: string
+          title?: string
+          unit_id?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_documents_approved_by_fkey"
+            columns: ["approved_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_documents_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_documents_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_documents_model_id_fkey"
+            columns: ["model_id"]
+            referencedRelation: "sst_doc_models"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_documents_unit_id_company_id_fkey"
+            columns: ["unit_id", "company_id"]
+            referencedRelation: "core_units"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "sst_documents_updated_by_fkey"
+            columns: ["updated_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
+      sst_environments: {
+        Row: {
+          code: string | null
+          company_id: string
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          name: string
+          status: string
+          unit_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          code?: string | null
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name: string
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          code?: string | null
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name?: string
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_environments_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_environments_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_environments_unit_id_company_id_fkey"
+            columns: ["unit_id", "company_id"]
+            referencedRelation: "core_units"
+            referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
+      sst_equipment: {
+        Row: {
+          code: string | null
+          company_id: string
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          location: string | null
+          manufacturer: string | null
+          name: string
+          serial: string | null
+          status: string
+          unit_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          code?: string | null
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          location?: string | null
+          manufacturer?: string | null
+          name: string
+          serial?: string | null
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          code?: string | null
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          location?: string | null
+          manufacturer?: string | null
+          name?: string
+          serial?: string | null
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_equipment_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_equipment_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_equipment_unit_id_company_id_fkey"
+            columns: ["unit_id", "company_id"]
+            referencedRelation: "core_units"
+            referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
+      sst_functions: {
+        Row: {
+          code: string | null
+          company_id: string
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          name: string
+          status: string
+          unit_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          code?: string | null
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name: string
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          code?: string | null
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name?: string
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_functions_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_functions_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_functions_unit_id_company_id_fkey"
+            columns: ["unit_id", "company_id"]
+            referencedRelation: "core_units"
+            referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
+      sst_positions: {
+        Row: {
+          code: string | null
+          company_id: string
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          name: string
+          status: string
+          unit_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          code?: string | null
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name: string
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          code?: string | null
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name?: string
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_positions_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_positions_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_positions_unit_id_company_id_fkey"
+            columns: ["unit_id", "company_id"]
+            referencedRelation: "core_units"
+            referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
+      sst_sectors: {
+        Row: {
+          code: string | null
+          company_id: string
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          name: string
+          status: string
+          unit_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          code?: string | null
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name: string
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          code?: string | null
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name?: string
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_sectors_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_sectors_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_sectors_unit_id_company_id_fkey"
+            columns: ["unit_id", "company_id"]
+            referencedRelation: "core_units"
+            referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
+      sst_workers: {
+        Row: {
+          activity_id: string | null
+          admission_date: string | null
+          company_id: string
+          created_at: string
+          created_by: string | null
+          document: string | null
+          environment_id: string | null
+          function_id: string | null
+          id: string
+          name: string
+          notes: string | null
+          position_id: string | null
+          registration: string | null
+          sector_id: string | null
+          status: string
+          unit_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          activity_id?: string | null
+          admission_date?: string | null
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          document?: string | null
+          environment_id?: string | null
+          function_id?: string | null
+          id?: string
+          name: string
+          notes?: string | null
+          position_id?: string | null
+          registration?: string | null
+          sector_id?: string | null
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          activity_id?: string | null
+          admission_date?: string | null
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          document?: string | null
+          environment_id?: string | null
+          function_id?: string | null
+          id?: string
+          name?: string
+          notes?: string | null
+          position_id?: string | null
+          registration?: string | null
+          sector_id?: string | null
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_workers_activity_id_company_id_fkey"
+            columns: ["activity_id", "company_id"]
+            referencedRelation: "sst_activities"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "sst_workers_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_workers_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_workers_environment_id_company_id_fkey"
+            columns: ["environment_id", "company_id"]
+            referencedRelation: "sst_environments"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "sst_workers_function_id_company_id_fkey"
+            columns: ["function_id", "company_id"]
+            referencedRelation: "sst_functions"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "sst_workers_position_id_company_id_fkey"
+            columns: ["position_id", "company_id"]
+            referencedRelation: "sst_positions"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "sst_workers_sector_id_company_id_fkey"
+            columns: ["sector_id", "company_id"]
+            referencedRelation: "sst_sectors"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "sst_workers_unit_id_company_id_fkey"
+            columns: ["unit_id", "company_id"]
+            referencedRelation: "core_units"
+            referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
     }
     Views: {
       [_ in never]: never
@@ -4285,6 +5021,10 @@ export type Database = {
       }
       core_can_upload_sst: {
         Args: { p_company_id: string }
+        Returns: boolean
+      }
+      core_has_any_sst_access: {
+        Args: Record<PropertyKey, never>
         Returns: boolean
       }
       core_has_sst_access: {
@@ -4339,6 +5079,33 @@ export type Database = {
       qualyflow_is_manager: {
         Args: Record<PropertyKey, never>
         Returns: boolean
+      }
+      sst_approve_document: {
+        Args: { p_document_id: string; p_note?: string }
+        Returns: number
+      }
+      sst_create_document: {
+        Args: {
+          p_change_note?: string
+          p_company_id: string
+          p_context?: Json
+          p_data: Json
+          p_model_id: string
+          p_title: string
+          p_unit_id: string
+        }
+        Returns: string
+      }
+      sst_save_document_version: {
+        Args: {
+          p_change_note?: string
+          p_context?: Json
+          p_data: Json
+          p_document_id: string
+          p_status?: string
+          p_title: string
+        }
+        Returns: number
       }
     }
     Enums: {

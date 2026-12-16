@@ -1,0 +1,443 @@
+-- Etapa SST 2B: biblioteca universal, modelos documentais, documentos, versões e motor inicial.
+-- Objetos novos; nenhuma tabela existente do QualyFlow/Qualidade é alterada.
+
+create table if not exists public.sst_doc_categories (
+  id uuid primary key default gen_random_uuid(),
+  slug text not null unique,
+  name text not null,
+  description text,
+  sort_order integer not null default 0,
+  requires_professional_review boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.sst_doc_models (
+  id uuid primary key default gen_random_uuid(),
+  category_id uuid not null references public.sst_doc_categories(id),
+  company_id uuid references public.core_companies(id) on delete cascade,
+  template_key text,
+  name text not null check (length(btrim(name)) > 0),
+  purpose text,
+  fields jsonb not null default '[]'::jsonb check (jsonb_typeof(fields) = 'array'),
+  applicability text,
+  legal_references text,
+  responsible_name text,
+  approval_requirement text not null default 'manager'
+    check (approval_requirement in ('none', 'manager', 'professional')),
+  is_active boolean not null default true,
+  based_on_model_id uuid references public.sst_doc_models(id) on delete set null,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create unique index if not exists sst_doc_models_template_key_unique
+  on public.sst_doc_models (template_key) where template_key is not null;
+create index if not exists sst_doc_models_category_idx on public.sst_doc_models (category_id);
+create index if not exists sst_doc_models_company_idx on public.sst_doc_models (company_id);
+
+create table if not exists public.sst_documents (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  model_id uuid not null references public.sst_doc_models(id),
+  model_name text not null,
+  title text not null check (length(btrim(title)) > 0),
+  status text not null default 'rascunho'
+    check (status in ('rascunho', 'em_revisao', 'aprovado')),
+  current_version integer not null default 1 check (current_version > 0),
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  updated_by uuid references public.qualyflow_profiles(user_id) on delete set null,
+  approved_by uuid references public.qualyflow_profiles(user_id) on delete set null,
+  approved_at timestamptz,
+  approval_note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id)
+);
+
+create index if not exists sst_documents_company_idx on public.sst_documents (company_id);
+create index if not exists sst_documents_model_idx on public.sst_documents (model_id);
+
+create table if not exists public.sst_document_versions (
+  id uuid primary key default gen_random_uuid(),
+  document_id uuid not null references public.sst_documents(id) on delete cascade,
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  version integer not null check (version > 0),
+  title text not null,
+  data jsonb not null default '{}'::jsonb check (jsonb_typeof(data) = 'object'),
+  context jsonb not null default '{}'::jsonb check (jsonb_typeof(context) = 'object'),
+  status text not null check (status in ('rascunho', 'em_revisao', 'aprovado')),
+  change_note text,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (document_id, version)
+);
+
+create index if not exists sst_document_versions_document_idx on public.sst_document_versions (document_id);
+create index if not exists sst_document_versions_company_idx on public.sst_document_versions (company_id);
+
+create trigger sst_doc_models_touch before update on public.sst_doc_models
+  for each row execute function public.core_set_updated_at();
+create trigger sst_documents_touch before update on public.sst_documents
+  for each row execute function public.core_set_updated_at();
+
+alter table public.sst_doc_categories enable row level security;
+alter table public.sst_doc_models enable row level security;
+alter table public.sst_documents enable row level security;
+alter table public.sst_document_versions enable row level security;
+
+revoke all on table public.sst_doc_categories from anon;
+revoke all on table public.sst_doc_models from anon;
+revoke all on table public.sst_documents from anon;
+revoke all on table public.sst_document_versions from anon;
+
+grant select, insert, update, delete on table public.sst_doc_categories to authenticated;
+grant select, insert, update, delete on table public.sst_doc_models to authenticated;
+grant select on table public.sst_documents to authenticated;
+grant select on table public.sst_document_versions to authenticated;
+
+create policy sst_doc_categories_select on public.sst_doc_categories for select to authenticated
+  using (public.core_has_any_sst_access());
+create policy sst_doc_categories_manage on public.sst_doc_categories for all to authenticated
+  using (public.core_is_sst_platform_admin())
+  with check (public.core_is_sst_platform_admin());
+
+create policy sst_doc_models_select on public.sst_doc_models for select to authenticated
+  using (
+    (company_id is null and public.core_has_any_sst_access())
+    or (company_id is not null and public.core_has_sst_access(company_id))
+  );
+create policy sst_doc_models_manage_company on public.sst_doc_models for all to authenticated
+  using (company_id is not null and public.core_can_manage_sst_company(company_id))
+  with check (company_id is not null and public.core_can_manage_sst_company(company_id));
+create policy sst_doc_models_manage_platform on public.sst_doc_models for all to authenticated
+  using (public.core_is_sst_platform_admin())
+  with check (public.core_is_sst_platform_admin());
+
+create policy sst_documents_select on public.sst_documents for select to authenticated
+  using (public.core_has_sst_access(company_id));
+create policy sst_document_versions_select on public.sst_document_versions for select to authenticated
+  using (public.core_has_sst_access(company_id));
+
+create or replace function public.sst_create_document(
+  p_company_id uuid,
+  p_unit_id uuid,
+  p_model_id uuid,
+  p_title text,
+  p_data jsonb,
+  p_context jsonb default '{}'::jsonb,
+  p_change_note text default 'Versão inicial'
+)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_id uuid;
+  v_model_name text;
+  v_title text;
+  v_context jsonb;
+begin
+  if not public.core_can_manage_sst_company(p_company_id) then
+    raise exception 'Sem permissão para emitir documentos nesta empresa.' using errcode = '42501';
+  end if;
+  v_title := btrim(coalesce(p_title, ''));
+  if length(v_title) = 0 then
+    raise exception 'Informe um título para o documento.' using errcode = '22023';
+  end if;
+  if p_data is null or jsonb_typeof(p_data) <> 'object' then
+    raise exception 'Os dados do documento devem ser um objeto JSON.' using errcode = '22023';
+  end if;
+  v_context := coalesce(p_context, '{}'::jsonb);
+  if jsonb_typeof(v_context) <> 'object' then
+    raise exception 'O contexto do documento deve ser um objeto JSON.' using errcode = '22023';
+  end if;
+
+  select m.name into v_model_name
+  from public.sst_doc_models m
+  where m.id = p_model_id
+    and m.is_active
+    and (m.company_id is null or m.company_id = p_company_id);
+  if v_model_name is null then
+    raise exception 'Modelo documental não disponível para esta empresa.' using errcode = '23503';
+  end if;
+
+  if p_unit_id is not null and not exists (
+    select 1 from public.core_units u where u.id = p_unit_id and u.company_id = p_company_id
+  ) then
+    raise exception 'Unidade não pertence à empresa.' using errcode = '23503';
+  end if;
+
+  insert into public.sst_documents (
+    company_id, unit_id, model_id, model_name, title, status, current_version, created_by, updated_by
+  ) values (
+    p_company_id, p_unit_id, p_model_id, v_model_name, v_title, 'rascunho', 1, auth.uid(), auth.uid()
+  ) returning id into v_id;
+
+  insert into public.sst_document_versions (
+    document_id, company_id, version, title, data, context, status, change_note, created_by
+  ) values (
+    v_id, p_company_id, 1, v_title, p_data, v_context, 'rascunho',
+    coalesce(nullif(btrim(p_change_note), ''), 'Versão inicial'), auth.uid()
+  );
+
+  return v_id;
+end;
+$$;
+
+create or replace function public.sst_save_document_version(
+  p_document_id uuid,
+  p_title text,
+  p_data jsonb,
+  p_context jsonb default null,
+  p_change_note text default null,
+  p_status text default 'rascunho'
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_doc public.sst_documents%rowtype;
+  v_next integer;
+  v_title text;
+  v_context jsonb;
+  v_current_context jsonb;
+begin
+  select * into v_doc from public.sst_documents where id = p_document_id for update;
+  if not found then
+    raise exception 'Documento não encontrado.' using errcode = 'P0002';
+  end if;
+  if not public.core_can_manage_sst_company(v_doc.company_id) then
+    raise exception 'Sem permissão para alterar documentos desta empresa.' using errcode = '42501';
+  end if;
+  if p_status not in ('rascunho', 'em_revisao') then
+    raise exception 'Ao salvar, use apenas rascunho ou em revisão. A aprovação possui fluxo próprio.' using errcode = '22023';
+  end if;
+  v_title := btrim(coalesce(p_title, ''));
+  if length(v_title) = 0 then
+    raise exception 'Informe um título para o documento.' using errcode = '22023';
+  end if;
+  if p_data is null or jsonb_typeof(p_data) <> 'object' then
+    raise exception 'Os dados do documento devem ser um objeto JSON.' using errcode = '22023';
+  end if;
+
+  if p_context is null then
+    select context into v_current_context
+    from public.sst_document_versions
+    where document_id = p_document_id and version = v_doc.current_version;
+    v_context := coalesce(v_current_context, '{}'::jsonb);
+  else
+    v_context := p_context;
+  end if;
+  if jsonb_typeof(v_context) <> 'object' then
+    raise exception 'O contexto do documento deve ser um objeto JSON.' using errcode = '22023';
+  end if;
+
+  v_next := v_doc.current_version + 1;
+
+  insert into public.sst_document_versions (
+    document_id, company_id, version, title, data, context, status, change_note, created_by
+  ) values (
+    p_document_id, v_doc.company_id, v_next, v_title, p_data, v_context, p_status,
+    nullif(btrim(coalesce(p_change_note, '')), ''), auth.uid()
+  );
+
+  update public.sst_documents
+  set title = v_title,
+      status = p_status,
+      current_version = v_next,
+      approved_by = null,
+      approved_at = null,
+      approval_note = null,
+      updated_by = auth.uid(),
+      updated_at = now()
+  where id = p_document_id;
+
+  return v_next;
+end;
+$$;
+
+create or replace function public.sst_approve_document(
+  p_document_id uuid,
+  p_note text default null
+)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_doc public.sst_documents%rowtype;
+  v_requirement text;
+  v_professional boolean;
+  v_ver public.sst_document_versions%rowtype;
+  v_next integer;
+begin
+  select * into v_doc from public.sst_documents where id = p_document_id for update;
+  if not found then
+    raise exception 'Documento não encontrado.' using errcode = 'P0002';
+  end if;
+  if not public.core_can_manage_sst_company(v_doc.company_id) then
+    raise exception 'Sem permissão para aprovar documentos desta empresa.' using errcode = '42501';
+  end if;
+
+  select m.approval_requirement, c.requires_professional_review
+    into v_requirement, v_professional
+  from public.sst_doc_models m
+  join public.sst_doc_categories c on c.id = m.category_id
+  where m.id = v_doc.model_id;
+
+  if coalesce(v_professional, false) or v_requirement = 'professional' then
+    raise exception 'Laudos e avaliações técnicas exigem validação profissional habilitada; o sistema não registra aprovação automática.' using errcode = '42501';
+  end if;
+  if v_requirement is distinct from 'manager' then
+    raise exception 'Este modelo não possui requisito de aprovação por gestor.' using errcode = '42501';
+  end if;
+  if v_doc.status = 'aprovado' then
+    raise exception 'Documento já aprovado nesta versão.' using errcode = '22023';
+  end if;
+
+  select * into v_ver from public.sst_document_versions
+  where document_id = p_document_id and version = v_doc.current_version;
+  if not found then
+    raise exception 'Versão atual do documento não encontrada.' using errcode = 'P0002';
+  end if;
+
+  v_next := v_doc.current_version + 1;
+  insert into public.sst_document_versions (
+    document_id, company_id, version, title, data, context, status, change_note, created_by
+  ) values (
+    p_document_id, v_doc.company_id, v_next, v_ver.title, v_ver.data, v_ver.context, 'aprovado',
+    coalesce(nullif(btrim(p_note), ''), 'Aprovação registrada'), auth.uid()
+  );
+
+  update public.sst_documents
+  set status = 'aprovado',
+      current_version = v_next,
+      approved_by = auth.uid(),
+      approved_at = now(),
+      approval_note = nullif(btrim(p_note), ''),
+      updated_by = auth.uid(),
+      updated_at = now()
+  where id = p_document_id;
+
+  return v_next;
+end;
+$$;
+
+revoke all on function public.sst_create_document(uuid, uuid, uuid, text, jsonb, jsonb, text) from public;
+revoke all on function public.sst_save_document_version(uuid, text, jsonb, jsonb, text, text) from public;
+revoke all on function public.sst_approve_document(uuid, text) from public;
+grant execute on function public.sst_create_document(uuid, uuid, uuid, text, jsonb, jsonb, text) to authenticated;
+grant execute on function public.sst_save_document_version(uuid, text, jsonb, jsonb, text, text) to authenticated;
+grant execute on function public.sst_approve_document(uuid, text) to authenticated;
+
+insert into public.sst_doc_categories (slug, name, description, sort_order, requires_professional_review) values
+  ('programas-procedimentos', 'Programas e procedimentos', 'Modelos para organizar programas, ordens de serviço e procedimentos internos de SST.', 1, false),
+  ('registros-operacionais', 'Registros operacionais', 'Formulários e registros de inspeção, verificação e acompanhamento.', 2, false),
+  ('equipamentos-epi', 'Equipamentos e EPI', 'Registros de equipamentos e entrega de EPI.', 3, false),
+  ('emergencia-incendio', 'Emergência e incêndio', 'Estruturas iniciais para planos e registros de emergência.', 4, false),
+  ('treinamentos-comunicacao', 'Treinamentos e comunicação', 'Listas de presença, conteúdos e comunicações de SST.', 5, false),
+  ('saude-ocupacional', 'Saúde ocupacional', 'Formulários e registros de acompanhamento ocupacional.', 6, false),
+  ('laudos-avaliacoes', 'Laudos e avaliações técnicas', 'Estruturas para documentos que exigem profissional habilitado; não são aprovados automaticamente pelo sistema.', 7, true)
+on conflict (slug) do nothing;
+
+insert into public.sst_doc_models (
+  category_id, company_id, template_key, name, purpose, fields, applicability, legal_references, responsible_name, approval_requirement
+)
+select c.id, null, 'procedimento-operacional-sst',
+  'Procedimento Operacional Padrão — SST',
+  'Padronizar a execução de uma atividade de SST definida pela empresa.',
+  '[{"key":"empresa","label":"Empresa","type":"text","required":true,"source":"company.name"},{"key":"unidade","label":"Unidade","type":"text","required":false,"source":"unit.name"},{"key":"objetivo","label":"Objetivo","type":"textarea","required":true,"source":"manual"},{"key":"aplicabilidade","label":"Aplicabilidade","type":"textarea","required":false,"source":"manual"},{"key":"etapas","label":"Etapas / descrição","type":"textarea","required":true,"source":"manual"},{"key":"responsavel","label":"Responsável","type":"text","required":false,"source":"manual"}]'::jsonb,
+  'Estrutura inicial para uso quando a empresa decidir padronizar uma atividade; verificar aplicabilidade e referências antes de emitir.',
+  null, 'Definir responsável na empresa', 'manager'
+from public.sst_doc_categories c where c.slug = 'programas-procedimentos'
+on conflict do nothing;
+
+insert into public.sst_doc_models (
+  category_id, company_id, template_key, name, purpose, fields, applicability, legal_references, responsible_name, approval_requirement
+)
+select c.id, null, 'registro-inspecao-seguranca',
+  'Registro de Inspeção de Segurança',
+  'Registrar uma inspeção de segurança realizada pela empresa.',
+  '[{"key":"empresa","label":"Empresa","type":"text","required":true,"source":"company.name"},{"key":"unidade","label":"Unidade","type":"text","required":false,"source":"unit.name"},{"key":"data","label":"Data","type":"date","required":true,"source":"manual"},{"key":"ambiente","label":"Ambiente","type":"text","required":false,"source":"environment.name"},{"key":"itens","label":"Itens verificados","type":"textarea","required":true,"source":"manual"},{"key":"observacoes","label":"Observações","type":"textarea","required":false,"source":"manual"},{"key":"responsavel","label":"Responsável pela inspeção","type":"text","required":false,"source":"manual"}]'::jsonb,
+  'Modelo de registro operacional; a empresa define itens, periodicidade e responsável conforme sua aplicabilidade.',
+  null, 'Definir responsável na empresa', 'none'
+from public.sst_doc_categories c where c.slug = 'registros-operacionais'
+on conflict do nothing;
+
+insert into public.sst_doc_models (
+  category_id, company_id, template_key, name, purpose, fields, applicability, legal_references, responsible_name, approval_requirement
+)
+select c.id, null, 'ficha-entrega-epi',
+  'Ficha de Entrega de EPI',
+  'Registrar a entrega de equipamento de proteção individual a um trabalhador.',
+  '[{"key":"empresa","label":"Empresa","type":"text","required":true,"source":"company.name"},{"key":"unidade","label":"Unidade","type":"text","required":false,"source":"unit.name"},{"key":"trabalhador","label":"Trabalhador","type":"text","required":true,"source":"worker.name"},{"key":"funcao","label":"Função","type":"text","required":false,"source":"worker.function"},{"key":"equipamento","label":"Equipamento / EPI","type":"text","required":true,"source":"equipment.name"},{"key":"data","label":"Data","type":"date","required":true,"source":"manual"},{"key":"quantidade","label":"Quantidade","type":"number","required":false,"source":"manual"},{"key":"observacoes","label":"Observações","type":"textarea","required":false,"source":"manual"}]'::jsonb,
+  'Modelo de registro de entrega; a empresa define os equipamentos e o fluxo aplicável.',
+  null, 'Definir responsável na empresa', 'none'
+from public.sst_doc_categories c where c.slug = 'equipamentos-epi'
+on conflict do nothing;
+
+insert into public.sst_doc_models (
+  category_id, company_id, template_key, name, purpose, fields, applicability, legal_references, responsible_name, approval_requirement
+)
+select c.id, null, 'ordem-servico-sst',
+  'Ordem de Serviço de Segurança',
+  'Registrar orientações de segurança para um trabalhador ou atividade.',
+  '[{"key":"empresa","label":"Empresa","type":"text","required":true,"source":"company.name"},{"key":"unidade","label":"Unidade","type":"text","required":false,"source":"unit.name"},{"key":"trabalhador","label":"Trabalhador","type":"text","required":false,"source":"worker.name"},{"key":"funcao","label":"Função","type":"text","required":false,"source":"worker.function"},{"key":"atividade","label":"Atividade","type":"text","required":false,"source":"activity.name"},{"key":"orientacoes","label":"Orientações de segurança","type":"textarea","required":true,"source":"manual"},{"key":"responsavel","label":"Responsável","type":"text","required":false,"source":"manual"},{"key":"data","label":"Data","type":"date","required":false,"source":"manual"}]'::jsonb,
+  'Estrutura inicial para orientação interna; a empresa define conteúdo, responsável e necessidade de aprovação.',
+  null, 'Definir responsável na empresa', 'manager'
+from public.sst_doc_categories c where c.slug = 'programas-procedimentos'
+on conflict do nothing;
+
+insert into public.sst_doc_models (
+  category_id, company_id, template_key, name, purpose, fields, applicability, legal_references, responsible_name, approval_requirement
+)
+select c.id, null, 'checklist-ambiente',
+  'Checklist de Verificação de Ambiente',
+  'Organizar uma verificação simples de ambiente de trabalho.',
+  '[{"key":"empresa","label":"Empresa","type":"text","required":true,"source":"company.name"},{"key":"unidade","label":"Unidade","type":"text","required":false,"source":"unit.name"},{"key":"ambiente","label":"Ambiente","type":"text","required":false,"source":"environment.name"},{"key":"setor","label":"Setor","type":"text","required":false,"source":"sector.name"},{"key":"data","label":"Data","type":"date","required":true,"source":"manual"},{"key":"itens","label":"Itens verificados","type":"textarea","required":true,"source":"manual"},{"key":"observacoes","label":"Observações","type":"textarea","required":false,"source":"manual"}]'::jsonb,
+  'Modelo de checklist operacional; a empresa define os itens e a periodicidade conforme sua aplicabilidade.',
+  null, 'Definir responsável na empresa', 'none'
+from public.sst_doc_categories c where c.slug = 'registros-operacionais'
+on conflict do nothing;
+
+insert into public.sst_doc_models (
+  category_id, company_id, template_key, name, purpose, fields, applicability, legal_references, responsible_name, approval_requirement
+)
+select c.id, null, 'registro-treinamento',
+  'Registro de Treinamento',
+  'Registrar um treinamento, seu conteúdo e seus participantes.',
+  '[{"key":"empresa","label":"Empresa","type":"text","required":true,"source":"company.name"},{"key":"unidade","label":"Unidade","type":"text","required":false,"source":"unit.name"},{"key":"tema","label":"Tema","type":"text","required":true,"source":"manual"},{"key":"instrutor","label":"Instrutor","type":"text","required":false,"source":"manual"},{"key":"carga_horaria","label":"Carga horária","type":"number","required":false,"source":"manual"},{"key":"data","label":"Data","type":"date","required":false,"source":"manual"},{"key":"participantes","label":"Participantes","type":"textarea","required":false,"source":"manual"},{"key":"responsavel","label":"Responsável","type":"text","required":false,"source":"manual"}]'::jsonb,
+  'Modelo de registro de treinamento; a empresa define o conteúdo e a aplicabilidade.',
+  null, 'Definir responsável na empresa', 'none'
+from public.sst_doc_categories c where c.slug = 'treinamentos-comunicacao'
+on conflict do nothing;
+
+insert into public.sst_doc_models (
+  category_id, company_id, template_key, name, purpose, fields, applicability, legal_references, responsible_name, approval_requirement
+)
+select c.id, null, 'plano-emergencia-inicial',
+  'Plano de Emergência — Estrutura Inicial',
+  'Organizar uma estrutura inicial de resposta a emergências da empresa.',
+  '[{"key":"empresa","label":"Empresa","type":"text","required":true,"source":"company.name"},{"key":"unidade","label":"Unidade","type":"text","required":false,"source":"unit.name"},{"key":"responsavel","label":"Responsável","type":"text","required":false,"source":"manual"},{"key":"cenario","label":"Cenário considerado","type":"textarea","required":false,"source":"manual"},{"key":"procedimentos","label":"Procedimentos de resposta","type":"textarea","required":true,"source":"manual"},{"key":"recursos","label":"Recursos e contatos","type":"textarea","required":false,"source":"manual"},{"key":"pontos_encontro","label":"Pontos de encontro","type":"text","required":false,"source":"manual"}]'::jsonb,
+  'Estrutura inicial sujeita à validação técnica da empresa; não substitui avaliação de profissional habilitado quando exigida.',
+  null, 'Definir responsável na empresa', 'manager'
+from public.sst_doc_categories c where c.slug = 'emergencia-incendio'
+on conflict do nothing;
+
+insert into public.sst_doc_models (
+  category_id, company_id, template_key, name, purpose, fields, applicability, legal_references, responsible_name, approval_requirement
+)
+select c.id, null, 'laudo-avaliacao-tecnica-inicial',
+  'Laudo / Avaliação Técnica — Estrutura Inicial',
+  'Estruturar um documento técnico que será elaborado e validado por profissional habilitado.',
+  '[{"key":"empresa","label":"Empresa","type":"text","required":true,"source":"company.name"},{"key":"unidade","label":"Unidade","type":"text","required":false,"source":"unit.name"},{"key":"profissional","label":"Profissional habilitado","type":"text","required":true,"source":"manual"},{"key":"registro_profissional","label":"Registro / ART","type":"text","required":true,"source":"manual"},{"key":"objeto","label":"Objeto da avaliação","type":"textarea","required":true,"source":"manual"},{"key":"metodologia","label":"Metodologia","type":"textarea","required":false,"source":"manual"},{"key":"resultados","label":"Resultados","type":"textarea","required":true,"source":"manual"},{"key":"conclusao","label":"Conclusão","type":"textarea","required":true,"source":"manual"},{"key":"data","label":"Data","type":"date","required":false,"source":"manual"}]'::jsonb,
+  'Estrutura para elaboração por profissional habilitado. O sistema não aprova nem substitui a validação profissional.',
+  null, 'Profissional habilitado', 'professional'
+from public.sst_doc_categories c where c.slug = 'laudos-avaliacoes'
+on conflict do nothing;

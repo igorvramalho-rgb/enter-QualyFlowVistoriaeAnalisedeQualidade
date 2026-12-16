@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { PageHeader } from "@/components/common/page-header";
+import { SstSectionNav } from "@/pages/sst/SstSectionNav";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -371,6 +372,8 @@ export default function SstFoundation() {
           </Button>
         }
       />
+
+      <SstSectionNav />
 
       <Tabs defaultValue="empresas" className="space-y-5">
         <TabsList className="h-auto flex-wrap justify-start">

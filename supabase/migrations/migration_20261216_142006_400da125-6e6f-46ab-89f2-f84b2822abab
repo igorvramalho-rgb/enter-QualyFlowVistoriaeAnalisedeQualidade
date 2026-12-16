@@ -1,0 +1,254 @@
+-- Etapa SST 2A: cadastro técnico (empresas/unidades já existentes).
+-- Objetos novos; nenhuma tabela existente é alterada, exceto um índice único de integridade em core_units.
+
+create unique index if not exists core_units_id_company_unique on public.core_units (id, company_id);
+
+create or replace function public.core_has_any_sst_access()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.core_is_sst_platform_admin()
+    or exists (
+      select 1
+      from public.core_module_roles r
+      join public.core_company_memberships m
+        on m.company_id = r.company_id
+       and m.user_id = r.user_id
+      where r.user_id = auth.uid()
+        and r.module = 'sst'
+        and r.status = 'ativo'
+        and m.status = 'ativo'
+    );
+$$;
+
+revoke all on function public.core_has_any_sst_access() from public;
+grant execute on function public.core_has_any_sst_access() to authenticated;
+
+create table if not exists public.sst_sectors (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  name text not null check (length(btrim(name)) > 0),
+  code text,
+  description text,
+  status text not null default 'ativo' check (status in ('ativo', 'inativo')),
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id)
+);
+
+create table if not exists public.sst_positions (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  name text not null check (length(btrim(name)) > 0),
+  code text,
+  description text,
+  status text not null default 'ativo' check (status in ('ativo', 'inativo')),
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id)
+);
+
+create table if not exists public.sst_functions (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  name text not null check (length(btrim(name)) > 0),
+  code text,
+  description text,
+  status text not null default 'ativo' check (status in ('ativo', 'inativo')),
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id)
+);
+
+create table if not exists public.sst_environments (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  name text not null check (length(btrim(name)) > 0),
+  code text,
+  description text,
+  status text not null default 'ativo' check (status in ('ativo', 'inativo')),
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id)
+);
+
+create table if not exists public.sst_activities (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  name text not null check (length(btrim(name)) > 0),
+  code text,
+  description text,
+  status text not null default 'ativo' check (status in ('ativo', 'inativo')),
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id)
+);
+
+create table if not exists public.sst_equipment (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  name text not null check (length(btrim(name)) > 0),
+  code text,
+  description text,
+  manufacturer text,
+  serial text,
+  location text,
+  status text not null default 'ativo' check (status in ('ativo', 'inativo')),
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id)
+);
+
+-- Índices de integridade por empresa, criados antes dos vínculos de trabalhadores.
+create unique index if not exists sst_sectors_id_company_unique on public.sst_sectors (id, company_id);
+create unique index if not exists sst_positions_id_company_unique on public.sst_positions (id, company_id);
+create unique index if not exists sst_functions_id_company_unique on public.sst_functions (id, company_id);
+create unique index if not exists sst_environments_id_company_unique on public.sst_environments (id, company_id);
+create unique index if not exists sst_activities_id_company_unique on public.sst_activities (id, company_id);
+
+create table if not exists public.sst_workers (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  sector_id uuid,
+  position_id uuid,
+  function_id uuid,
+  environment_id uuid,
+  activity_id uuid,
+  name text not null check (length(btrim(name)) > 0),
+  registration text,
+  document text,
+  admission_date date,
+  status text not null default 'ativo' check (status in ('ativo', 'inativo')),
+  notes text,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id),
+  foreign key (sector_id, company_id) references public.sst_sectors(id, company_id),
+  foreign key (position_id, company_id) references public.sst_positions(id, company_id),
+  foreign key (function_id, company_id) references public.sst_functions(id, company_id),
+  foreign key (environment_id, company_id) references public.sst_environments(id, company_id),
+  foreign key (activity_id, company_id) references public.sst_activities(id, company_id)
+);
+
+create index if not exists sst_sectors_company_idx on public.sst_sectors (company_id);
+create index if not exists sst_positions_company_idx on public.sst_positions (company_id);
+create index if not exists sst_functions_company_idx on public.sst_functions (company_id);
+create index if not exists sst_environments_company_idx on public.sst_environments (company_id);
+create index if not exists sst_activities_company_idx on public.sst_activities (company_id);
+create index if not exists sst_equipment_company_idx on public.sst_equipment (company_id);
+create index if not exists sst_workers_company_idx on public.sst_workers (company_id);
+create index if not exists sst_workers_unit_idx on public.sst_workers (unit_id);
+
+create unique index if not exists sst_sectors_company_name_unique
+  on public.sst_sectors (company_id, lower(btrim(name)));
+create unique index if not exists sst_positions_company_name_unique
+  on public.sst_positions (company_id, lower(btrim(name)));
+create unique index if not exists sst_functions_company_name_unique
+  on public.sst_functions (company_id, lower(btrim(name)));
+create unique index if not exists sst_environments_company_name_unique
+  on public.sst_environments (company_id, lower(btrim(name)));
+create unique index if not exists sst_activities_company_name_unique
+  on public.sst_activities (company_id, lower(btrim(name)));
+create unique index if not exists sst_equipment_company_name_unique
+  on public.sst_equipment (company_id, lower(btrim(name)));
+create unique index if not exists sst_workers_company_registration_unique
+  on public.sst_workers (company_id, lower(btrim(registration)))
+  where registration is not null and length(btrim(registration)) > 0;
+
+create trigger sst_sectors_touch before update on public.sst_sectors
+  for each row execute function public.core_set_updated_at();
+create trigger sst_positions_touch before update on public.sst_positions
+  for each row execute function public.core_set_updated_at();
+create trigger sst_functions_touch before update on public.sst_functions
+  for each row execute function public.core_set_updated_at();
+create trigger sst_environments_touch before update on public.sst_environments
+  for each row execute function public.core_set_updated_at();
+create trigger sst_activities_touch before update on public.sst_activities
+  for each row execute function public.core_set_updated_at();
+create trigger sst_equipment_touch before update on public.sst_equipment
+  for each row execute function public.core_set_updated_at();
+create trigger sst_workers_touch before update on public.sst_workers
+  for each row execute function public.core_set_updated_at();
+
+alter table public.sst_sectors enable row level security;
+alter table public.sst_positions enable row level security;
+alter table public.sst_functions enable row level security;
+alter table public.sst_environments enable row level security;
+alter table public.sst_activities enable row level security;
+alter table public.sst_equipment enable row level security;
+alter table public.sst_workers enable row level security;
+
+revoke all on table public.sst_sectors from anon;
+revoke all on table public.sst_positions from anon;
+revoke all on table public.sst_functions from anon;
+revoke all on table public.sst_environments from anon;
+revoke all on table public.sst_activities from anon;
+revoke all on table public.sst_equipment from anon;
+revoke all on table public.sst_workers from anon;
+
+grant select, insert, update, delete on table public.sst_sectors to authenticated;
+grant select, insert, update, delete on table public.sst_positions to authenticated;
+grant select, insert, update, delete on table public.sst_functions to authenticated;
+grant select, insert, update, delete on table public.sst_environments to authenticated;
+grant select, insert, update, delete on table public.sst_activities to authenticated;
+grant select, insert, update, delete on table public.sst_equipment to authenticated;
+grant select, insert, update, delete on table public.sst_workers to authenticated;
+
+create policy sst_sectors_select on public.sst_sectors for select to authenticated
+  using (public.core_has_sst_access(company_id));
+create policy sst_sectors_manage on public.sst_sectors for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+create policy sst_positions_select on public.sst_positions for select to authenticated
+  using (public.core_has_sst_access(company_id));
+create policy sst_positions_manage on public.sst_positions for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+create policy sst_functions_select on public.sst_functions for select to authenticated
+  using (public.core_has_sst_access(company_id));
+create policy sst_functions_manage on public.sst_functions for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+create policy sst_environments_select on public.sst_environments for select to authenticated
+  using (public.core_has_sst_access(company_id));
+create policy sst_environments_manage on public.sst_environments for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+create policy sst_activities_select on public.sst_activities for select to authenticated
+  using (public.core_has_sst_access(company_id));
+create policy sst_activities_manage on public.sst_activities for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+create policy sst_equipment_select on public.sst_equipment for select to authenticated
+  using (public.core_has_sst_access(company_id));
+create policy sst_equipment_manage on public.sst_equipment for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+create policy sst_workers_select on public.sst_workers for select to authenticated
+  using (public.core_has_sst_access(company_id));
+create policy sst_workers_manage on public.sst_workers for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
