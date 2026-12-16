@@ -1,0 +1,491 @@
+-- Fundação do módulo SST.
+-- Somente objetos novos. Qualy Auditor, Emissor e tabelas existentes não são alterados.
+
+create table if not exists public.core_companies (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (length(btrim(name)) > 0),
+  document text,
+  status text not null default 'ativa' check (status in ('ativa', 'inativa')),
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create unique index if not exists core_companies_document_unique
+  on public.core_companies (upper(btrim(document)))
+  where document is not null and length(btrim(document)) > 0;
+create index if not exists core_companies_name_idx on public.core_companies (name);
+
+create table if not exists public.core_units (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  name text not null check (length(btrim(name)) > 0),
+  code text,
+  address text,
+  status text not null default 'ativa' check (status in ('ativa', 'inativa')),
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists core_units_company_idx on public.core_units (company_id);
+create unique index if not exists core_units_company_code_unique
+  on public.core_units (company_id, lower(btrim(code)))
+  where code is not null and length(btrim(code)) > 0;
+
+create table if not exists public.core_company_memberships (
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  user_id uuid not null references public.qualyflow_profiles(user_id) on delete cascade,
+  status text not null default 'ativo' check (status in ('ativo', 'inativo')),
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (company_id, user_id)
+);
+
+create index if not exists core_company_memberships_user_idx
+  on public.core_company_memberships (user_id);
+
+create table if not exists public.core_module_roles (
+  company_id uuid not null,
+  user_id uuid not null,
+  module text not null check (module in ('sst')),
+  role text not null check (role in ('sst_admin', 'sst_manager', 'sst_technician', 'sst_viewer')),
+  status text not null default 'ativo' check (status in ('ativo', 'inativo')),
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (company_id, user_id, module),
+  foreign key (company_id, user_id)
+    references public.core_company_memberships(company_id, user_id)
+    on delete cascade
+);
+
+create index if not exists core_module_roles_user_idx on public.core_module_roles (user_id);
+
+create or replace function public.core_set_updated_at()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists core_companies_touch on public.core_companies;
+create trigger core_companies_touch
+  before update on public.core_companies
+  for each row execute function public.core_set_updated_at();
+
+drop trigger if exists core_units_touch on public.core_units;
+create trigger core_units_touch
+  before update on public.core_units
+  for each row execute function public.core_set_updated_at();
+
+drop trigger if exists core_company_memberships_touch on public.core_company_memberships;
+create trigger core_company_memberships_touch
+  before update on public.core_company_memberships
+  for each row execute function public.core_set_updated_at();
+
+drop trigger if exists core_module_roles_touch on public.core_module_roles;
+create trigger core_module_roles_touch
+  before update on public.core_module_roles
+  for each row execute function public.core_set_updated_at();
+
+create or replace function public.core_try_uuid(value text)
+returns uuid
+language plpgsql
+immutable
+as $$
+begin
+  return value::uuid;
+exception when others then
+  return null;
+end;
+$$;
+
+create or replace function public.core_is_sst_platform_admin()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.qualyflow_is_manager();
+$$;
+
+create or replace function public.core_sst_role(p_company_id uuid)
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select r.role
+  from public.core_module_roles r
+  join public.core_company_memberships m
+    on m.company_id = r.company_id
+   and m.user_id = r.user_id
+  where r.company_id = p_company_id
+    and r.user_id = auth.uid()
+    and r.module = 'sst'
+    and r.status = 'ativo'
+    and m.status = 'ativo'
+  limit 1;
+$$;
+
+create or replace function public.core_has_sst_access(p_company_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p_company_id is not null
+    and (
+      public.core_is_sst_platform_admin()
+      or public.core_sst_role(p_company_id) is not null
+    );
+$$;
+
+create or replace function public.core_can_manage_sst_access(p_company_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p_company_id is not null
+    and (
+      public.core_is_sst_platform_admin()
+      or public.core_sst_role(p_company_id) = 'sst_admin'
+    );
+$$;
+
+create or replace function public.core_can_manage_sst_company(p_company_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p_company_id is not null
+    and (
+      public.core_is_sst_platform_admin()
+      or public.core_sst_role(p_company_id) in ('sst_admin', 'sst_manager')
+    );
+$$;
+
+create or replace function public.core_can_upload_sst(p_company_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p_company_id is not null
+    and (
+      public.core_is_sst_platform_admin()
+      or public.core_sst_role(p_company_id) in ('sst_admin', 'sst_manager', 'sst_technician')
+    );
+$$;
+
+create or replace function public.core_sst_admin_list_members(p_company_id uuid)
+returns table (
+  user_id uuid,
+  username text,
+  display_name text,
+  role text,
+  membership_status text,
+  role_status text
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select
+    p.user_id,
+    p.username,
+    p.display_name,
+    r.role,
+    m.status,
+    r.status
+  from public.core_company_memberships m
+  join public.qualyflow_profiles p on p.user_id = m.user_id
+  left join public.core_module_roles r
+    on r.company_id = m.company_id
+   and r.user_id = m.user_id
+   and r.module = 'sst'
+  where m.company_id = p_company_id
+    and public.core_has_sst_access(p_company_id)
+  order by p.username;
+$$;
+
+create or replace function public.core_sst_admin_list_profiles()
+returns table (
+  user_id uuid,
+  username text,
+  display_name text,
+  status text
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p.user_id, p.username, p.display_name, p.status
+  from public.qualyflow_profiles p
+  where public.core_is_sst_platform_admin()
+     or exists (
+       select 1
+       from public.core_module_roles r
+       join public.core_company_memberships m
+         on m.company_id = r.company_id
+        and m.user_id = r.user_id
+       where r.user_id = auth.uid()
+         and r.module = 'sst'
+         and r.role = 'sst_admin'
+         and r.status = 'ativo'
+         and m.status = 'ativo'
+     )
+  order by p.username;
+$$;
+
+create or replace function public.core_sst_assign_member(
+  p_company_id uuid,
+  p_user_id uuid,
+  p_role text,
+  p_status text default 'ativo'
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.core_can_manage_sst_access(p_company_id) then
+    raise exception 'Sem permissão para gerenciar acessos desta empresa.' using errcode = '42501';
+  end if;
+  if p_role not in ('sst_admin', 'sst_manager', 'sst_technician', 'sst_viewer') then
+    raise exception 'Papel SST inválido.' using errcode = '22023';
+  end if;
+  if p_status not in ('ativo', 'inativo') then
+    raise exception 'Status SST inválido.' using errcode = '22023';
+  end if;
+  if not exists (select 1 from public.qualyflow_profiles where user_id = p_user_id) then
+    raise exception 'Perfil de usuário não encontrado.' using errcode = '23503';
+  end if;
+  if not exists (select 1 from public.core_companies where id = p_company_id) then
+    raise exception 'Empresa não encontrada.' using errcode = '23503';
+  end if;
+
+  insert into public.core_company_memberships (company_id, user_id, status, created_by)
+  values (p_company_id, p_user_id, p_status, auth.uid())
+  on conflict (company_id, user_id)
+  do update set status = excluded.status, updated_at = now();
+
+  insert into public.core_module_roles (company_id, user_id, module, role, status, created_by)
+  values (p_company_id, p_user_id, 'sst', p_role, p_status, auth.uid())
+  on conflict (company_id, user_id, module)
+  do update set role = excluded.role, status = excluded.status, updated_at = now();
+end;
+$$;
+
+create or replace function public.core_sst_remove_member(p_company_id uuid, p_user_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.core_can_manage_sst_access(p_company_id) then
+    raise exception 'Sem permissão para gerenciar acessos desta empresa.' using errcode = '42501';
+  end if;
+
+  if not public.core_is_sst_platform_admin()
+     and exists (
+       select 1 from public.core_module_roles
+       where company_id = p_company_id
+         and user_id = p_user_id
+         and module = 'sst'
+         and role = 'sst_admin'
+         and status = 'ativo'
+     )
+     and not exists (
+       select 1 from public.core_module_roles
+       where company_id = p_company_id
+         and user_id <> p_user_id
+         and module = 'sst'
+         and role = 'sst_admin'
+         and status = 'ativo'
+     ) then
+    raise exception 'A empresa precisa manter ao menos um administrador SST.' using errcode = '42501';
+  end if;
+
+  delete from public.core_module_roles
+  where company_id = p_company_id and user_id = p_user_id and module = 'sst';
+  delete from public.core_company_memberships
+  where company_id = p_company_id and user_id = p_user_id;
+end;
+$$;
+
+-- Acesso restrito: anon não lê estas tabelas; usuários autenticados seguem as políticas RLS.
+alter table public.core_companies enable row level security;
+alter table public.core_units enable row level security;
+alter table public.core_company_memberships enable row level security;
+alter table public.core_module_roles enable row level security;
+
+revoke all on table public.core_companies from anon;
+revoke all on table public.core_units from anon;
+revoke all on table public.core_company_memberships from anon;
+revoke all on table public.core_module_roles from anon;
+
+grant select, insert, update, delete on table public.core_companies to authenticated;
+grant select, insert, update, delete on table public.core_units to authenticated;
+grant select, insert, update, delete on table public.core_company_memberships to authenticated;
+grant select, insert, update, delete on table public.core_module_roles to authenticated;
+
+drop policy if exists core_companies_select on public.core_companies;
+create policy core_companies_select on public.core_companies
+  for select to authenticated
+  using (public.core_has_sst_access(id));
+
+drop policy if exists core_companies_insert on public.core_companies;
+create policy core_companies_insert on public.core_companies
+  for insert to authenticated
+  with check (public.core_is_sst_platform_admin());
+
+drop policy if exists core_companies_update on public.core_companies;
+create policy core_companies_update on public.core_companies
+  for update to authenticated
+  using (public.core_can_manage_sst_access(id))
+  with check (public.core_can_manage_sst_access(id));
+
+drop policy if exists core_companies_delete on public.core_companies;
+create policy core_companies_delete on public.core_companies
+  for delete to authenticated
+  using (public.core_is_sst_platform_admin());
+
+drop policy if exists core_units_select on public.core_units;
+create policy core_units_select on public.core_units
+  for select to authenticated
+  using (public.core_has_sst_access(company_id));
+
+drop policy if exists core_units_insert on public.core_units;
+create policy core_units_insert on public.core_units
+  for insert to authenticated
+  with check (public.core_can_manage_sst_company(company_id));
+
+drop policy if exists core_units_update on public.core_units;
+create policy core_units_update on public.core_units
+  for update to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+drop policy if exists core_units_delete on public.core_units;
+create policy core_units_delete on public.core_units
+  for delete to authenticated
+  using (public.core_can_manage_sst_company(company_id));
+
+drop policy if exists core_company_memberships_select on public.core_company_memberships;
+create policy core_company_memberships_select on public.core_company_memberships
+  for select to authenticated
+  using (
+    user_id = auth.uid()
+    or public.core_is_sst_platform_admin()
+    or public.core_can_manage_sst_access(company_id)
+  );
+
+drop policy if exists core_company_memberships_insert on public.core_company_memberships;
+create policy core_company_memberships_insert on public.core_company_memberships
+  for insert to authenticated
+  with check (public.core_can_manage_sst_access(company_id));
+
+drop policy if exists core_company_memberships_update on public.core_company_memberships;
+create policy core_company_memberships_update on public.core_company_memberships
+  for update to authenticated
+  using (public.core_can_manage_sst_access(company_id))
+  with check (public.core_can_manage_sst_access(company_id));
+
+drop policy if exists core_company_memberships_delete on public.core_company_memberships;
+create policy core_company_memberships_delete on public.core_company_memberships
+  for delete to authenticated
+  using (public.core_can_manage_sst_access(company_id));
+
+drop policy if exists core_module_roles_select on public.core_module_roles;
+create policy core_module_roles_select on public.core_module_roles
+  for select to authenticated
+  using (
+    user_id = auth.uid()
+    or public.core_is_sst_platform_admin()
+    or public.core_can_manage_sst_access(company_id)
+  );
+
+drop policy if exists core_module_roles_insert on public.core_module_roles;
+create policy core_module_roles_insert on public.core_module_roles
+  for insert to authenticated
+  with check (public.core_can_manage_sst_access(company_id));
+
+drop policy if exists core_module_roles_update on public.core_module_roles;
+create policy core_module_roles_update on public.core_module_roles
+  for update to authenticated
+  using (public.core_can_manage_sst_access(company_id))
+  with check (public.core_can_manage_sst_access(company_id));
+
+drop policy if exists core_module_roles_delete on public.core_module_roles;
+create policy core_module_roles_delete on public.core_module_roles
+  for delete to authenticated
+  using (public.core_can_manage_sst_access(company_id));
+
+revoke all on function public.core_try_uuid(text) from public;
+revoke all on function public.core_is_sst_platform_admin() from public;
+revoke all on function public.core_sst_role(uuid) from public;
+revoke all on function public.core_has_sst_access(uuid) from public;
+revoke all on function public.core_can_manage_sst_access(uuid) from public;
+revoke all on function public.core_can_manage_sst_company(uuid) from public;
+revoke all on function public.core_can_upload_sst(uuid) from public;
+revoke all on function public.core_sst_admin_list_members(uuid) from public;
+revoke all on function public.core_sst_admin_list_profiles() from public;
+revoke all on function public.core_sst_assign_member(uuid, uuid, text, text) from public;
+revoke all on function public.core_sst_remove_member(uuid, uuid) from public;
+
+grant execute on function public.core_try_uuid(text) to authenticated;
+grant execute on function public.core_is_sst_platform_admin() to authenticated;
+grant execute on function public.core_sst_role(uuid) to authenticated;
+grant execute on function public.core_has_sst_access(uuid) to authenticated;
+grant execute on function public.core_can_manage_sst_access(uuid) to authenticated;
+grant execute on function public.core_can_manage_sst_company(uuid) to authenticated;
+grant execute on function public.core_can_upload_sst(uuid) to authenticated;
+grant execute on function public.core_sst_admin_list_members(uuid) to authenticated;
+grant execute on function public.core_sst_admin_list_profiles() to authenticated;
+grant execute on function public.core_sst_assign_member(uuid, uuid, text, text) to authenticated;
+grant execute on function public.core_sst_remove_member(uuid, uuid) to authenticated;
+
+-- Bucket próprio do SST; caminho esperado: <company_id>/<arquivo>.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'qualyflow-sst',
+  'qualyflow-sst',
+  false,
+  52428800,
+  array['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+)
+on conflict (id) do nothing;
+
+drop policy if exists qualyflow_sst_read on storage.objects;
+create policy qualyflow_sst_read on storage.objects
+  for select to authenticated
+  using (
+    bucket_id = 'qualyflow-sst'
+    and public.core_has_sst_access(public.core_try_uuid(split_part(name, '/', 1)))
+  );
+
+drop policy if exists qualyflow_sst_upload on storage.objects;
+create policy qualyflow_sst_upload on storage.objects
+  for insert to authenticated
+  with check (
+    bucket_id = 'qualyflow-sst'
+    and public.core_can_upload_sst(public.core_try_uuid(split_part(name, '/', 1)))
+  );

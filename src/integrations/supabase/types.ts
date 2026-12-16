@@ -3360,6 +3360,184 @@ export type Database = {
   }
   public: {
     Tables: {
+      core_companies: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          document: string | null
+          id: string
+          name: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          document?: string | null
+          id?: string
+          name: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          document?: string | null
+          id?: string
+          name?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "core_companies_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
+      core_company_memberships: {
+        Row: {
+          company_id: string
+          created_at: string
+          created_by: string | null
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "core_company_memberships_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "core_company_memberships_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "core_company_memberships_user_id_fkey"
+            columns: ["user_id"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
+      core_module_roles: {
+        Row: {
+          company_id: string
+          created_at: string
+          created_by: string | null
+          module: string
+          role: string
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          module: string
+          role: string
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          module?: string
+          role?: string
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "core_module_roles_company_id_user_id_fkey"
+            columns: ["company_id", "user_id"]
+            referencedRelation: "core_company_memberships"
+            referencedColumns: ["company_id", "user_id"]
+          },
+          {
+            foreignKeyName: "core_module_roles_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
+      core_units: {
+        Row: {
+          address: string | null
+          code: string | null
+          company_id: string
+          created_at: string
+          created_by: string | null
+          id: string
+          name: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          address?: string | null
+          code?: string | null
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          address?: string | null
+          code?: string | null
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "core_units_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "core_units_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
       qa_case_events: {
         Row: {
           case_id: string
@@ -4097,6 +4275,67 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      core_can_manage_sst_access: {
+        Args: { p_company_id: string }
+        Returns: boolean
+      }
+      core_can_manage_sst_company: {
+        Args: { p_company_id: string }
+        Returns: boolean
+      }
+      core_can_upload_sst: {
+        Args: { p_company_id: string }
+        Returns: boolean
+      }
+      core_has_sst_access: {
+        Args: { p_company_id: string }
+        Returns: boolean
+      }
+      core_is_sst_platform_admin: {
+        Args: Record<PropertyKey, never>
+        Returns: boolean
+      }
+      core_sst_admin_list_members: {
+        Args: { p_company_id: string }
+        Returns: {
+          display_name: string
+          membership_status: string
+          role: string
+          role_status: string
+          user_id: string
+          username: string
+        }[]
+      }
+      core_sst_admin_list_profiles: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          display_name: string
+          status: string
+          user_id: string
+          username: string
+        }[]
+      }
+      core_sst_assign_member: {
+        Args: {
+          p_company_id: string
+          p_role: string
+          p_status?: string
+          p_user_id: string
+        }
+        Returns: undefined
+      }
+      core_sst_remove_member: {
+        Args: { p_company_id: string; p_user_id: string }
+        Returns: undefined
+      }
+      core_sst_role: {
+        Args: { p_company_id: string }
+        Returns: string
+      }
+      core_try_uuid: {
+        Args: { value: string }
+        Returns: string
+      }
       qualyflow_is_manager: {
         Args: Record<PropertyKey, never>
         Returns: boolean
@@ -4144,7 +4383,7 @@ export type Database = {
         }
         Relationships: []
       }
-      messages_2026_11_29: {
+      messages_2026_12_13: {
         Row: {
           event: string | null
           extension: string
@@ -4177,7 +4416,7 @@ export type Database = {
         }
         Relationships: []
       }
-      messages_2026_11_30: {
+      messages_2026_12_14: {
         Row: {
           event: string | null
           extension: string
@@ -4210,7 +4449,7 @@ export type Database = {
         }
         Relationships: []
       }
-      messages_2026_12_01: {
+      messages_2026_12_15: {
         Row: {
           event: string | null
           extension: string
@@ -4243,7 +4482,7 @@ export type Database = {
         }
         Relationships: []
       }
-      messages_2026_12_02: {
+      messages_2026_12_16: {
         Row: {
           event: string | null
           extension: string
@@ -4276,73 +4515,7 @@ export type Database = {
         }
         Relationships: []
       }
-      messages_2026_12_03: {
-        Row: {
-          event: string | null
-          extension: string
-          id: string
-          inserted_at: string
-          payload: Json | null
-          private: boolean | null
-          topic: string
-          updated_at: string
-        }
-        Insert: {
-          event?: string | null
-          extension: string
-          id?: string
-          inserted_at?: string
-          payload?: Json | null
-          private?: boolean | null
-          topic: string
-          updated_at?: string
-        }
-        Update: {
-          event?: string | null
-          extension?: string
-          id?: string
-          inserted_at?: string
-          payload?: Json | null
-          private?: boolean | null
-          topic?: string
-          updated_at?: string
-        }
-        Relationships: []
-      }
-      messages_2026_12_04: {
-        Row: {
-          event: string | null
-          extension: string
-          id: string
-          inserted_at: string
-          payload: Json | null
-          private: boolean | null
-          topic: string
-          updated_at: string
-        }
-        Insert: {
-          event?: string | null
-          extension: string
-          id?: string
-          inserted_at?: string
-          payload?: Json | null
-          private?: boolean | null
-          topic: string
-          updated_at?: string
-        }
-        Update: {
-          event?: string | null
-          extension?: string
-          id?: string
-          inserted_at?: string
-          payload?: Json | null
-          private?: boolean | null
-          topic?: string
-          updated_at?: string
-        }
-        Relationships: []
-      }
-      messages_2026_12_05: {
+      messages_2026_12_17: {
         Row: {
           event: string | null
           extension: string

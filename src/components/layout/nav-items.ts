@@ -1,4 +1,4 @@
-import { Archive, FileText, Images, ShieldCheck, Users, type LucideIcon } from "lucide-react";
+import { Archive, FileText, HardHat, Images, ShieldCheck, Users, type LucideIcon } from "lucide-react";
 
 export interface NavItem {
   to: string;
@@ -7,6 +7,8 @@ export interface NavItem {
   icon: LucideIcon;
   /** Somente o gestor enxerga este item. */
   gestorOnly?: boolean;
+  /** Item visível apenas para quem tem acesso ao módulo. */
+  module?: "sst";
 }
 
 export const NAV_ITEMS: NavItem[] = [
@@ -21,6 +23,13 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Qualy Auditor",
     description: "Inteligência de fiscalização",
     icon: ShieldCheck,
+  },
+  {
+    to: "/sst",
+    label: "QualyFlow SST",
+    description: "Empresas, unidades e acessos",
+    icon: HardHat,
+    module: "sst",
   },
   {
     to: "/usuarios",
