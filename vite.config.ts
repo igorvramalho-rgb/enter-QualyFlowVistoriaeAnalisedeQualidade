@@ -1,29 +1,32 @@
+import react from "@vitejs/plugin-react";
 import { defineConfig, PluginOption } from "vite";
 import { enterDevPlugin, enterProdPlugin } from 'vite-plugin-enter-dev';
 import path from "path";
 
 // https://vitejs.dev/config/
-export default defineConfig(({ mode }) => {
-  const plugins = [
-    ...enterProdPlugin(),
-  ];
+export default defineConfig(({
+  mode
+}) => {
+  const plugins = [...enterProdPlugin()];
   if (mode === 'development') {
-    plugins.push(...enterDevPlugin());
+    plugins.push(...[...enterDevPlugin({
+      react: false
+    }), ...react()]);
   }
   return {
     server: {
       host: "::",
-      port: 8080,
+      port: 8080
     },
     plugins: plugins.filter(Boolean) as PluginOption[],
     resolve: {
       alias: {
-        "@": path.resolve(__dirname, "./src"),
-      },
+        "@": path.resolve(__dirname, "./src")
+      }
     },
     base: '/',
     build: {
-      outDir: 'dist',
+      outDir: 'dist'
     }
   };
 });
