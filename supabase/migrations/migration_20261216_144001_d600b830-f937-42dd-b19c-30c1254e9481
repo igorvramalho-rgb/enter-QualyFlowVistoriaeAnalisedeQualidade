@@ -1,0 +1,173 @@
+-- Etapa SST 3C: autorizações de trabalho (APR/AST/PT), treinamentos e acidentes/incidentes.
+
+create table if not exists public.sst_work_authorizations (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  kind text not null check (kind in ('apr', 'ast', 'pt')),
+  title text not null check (length(btrim(title)) > 0),
+  work_description text,
+  area text,
+  start_at timestamptz,
+  end_at timestamptz,
+  responsible_name text,
+  team text,
+  risks_summary text,
+  controls text,
+  ppe text,
+  status text not null default 'rascunho'
+    check (status in ('rascunho', 'em_revisao', 'aprovada', 'encerrada', 'cancelada')),
+  approved_by uuid references public.qualyflow_profiles(user_id) on delete set null,
+  approved_at timestamptz,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (id, company_id),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id)
+);
+
+create table if not exists public.sst_authorization_risks (
+  authorization_id uuid not null,
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  risk_id uuid not null,
+  created_at timestamptz not null default now(),
+  primary key (authorization_id, risk_id),
+  foreign key (authorization_id, company_id)
+    references public.sst_work_authorizations(id, company_id) on delete cascade,
+  foreign key (risk_id, company_id)
+    references public.sst_risks(id, company_id) on delete cascade
+);
+
+create table if not exists public.sst_trainings (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  title text not null check (length(btrim(title)) > 0),
+  instructor_name text,
+  training_date date not null default current_date,
+  workload_hours numeric(6,2) check (workload_hours is null or workload_hours >= 0),
+  valid_until date,
+  status text not null default 'planejado'
+    check (status in ('planejado', 'realizado', 'cancelado')),
+  notes text,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (id, company_id),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id)
+);
+
+create table if not exists public.sst_training_participants (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  training_id uuid not null,
+  worker_id uuid not null,
+  result text not null default 'pendente'
+    check (result in ('pendente', 'concluido', 'ausente')),
+  certificate_code text,
+  certificate_issued_at timestamptz,
+  valid_until date,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (id, company_id),
+  unique (training_id, worker_id),
+  foreign key (training_id, company_id)
+    references public.sst_trainings(id, company_id) on delete cascade,
+  foreign key (worker_id, company_id)
+    references public.sst_workers(id, company_id) on delete cascade
+);
+
+create table if not exists public.sst_incidents (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  worker_id uuid,
+  incident_type text not null
+    check (incident_type in ('acidente', 'incidente', 'quase_acidente')),
+  occurred_at timestamptz not null default now(),
+  location text,
+  description text not null,
+  severity text not null default 'media'
+    check (severity in ('baixa', 'media', 'alta', 'critica')),
+  immediate_actions text,
+  investigation_method text,
+  findings text,
+  root_causes text,
+  contributing_factors text,
+  status text not null default 'aberto'
+    check (status in ('aberto', 'em_investigacao', 'concluido', 'cancelado')),
+  investigated_by_name text,
+  closed_at timestamptz,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (id, company_id),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id),
+  foreign key (worker_id, company_id) references public.sst_workers(id, company_id)
+);
+
+create index if not exists sst_work_authorizations_company_idx on public.sst_work_authorizations (company_id);
+create index if not exists sst_authorization_risks_company_idx on public.sst_authorization_risks (company_id);
+create index if not exists sst_trainings_company_idx on public.sst_trainings (company_id);
+create index if not exists sst_training_participants_company_idx on public.sst_training_participants (company_id);
+create index if not exists sst_training_participants_worker_idx on public.sst_training_participants (worker_id);
+create index if not exists sst_incidents_company_idx on public.sst_incidents (company_id);
+create index if not exists sst_incidents_worker_idx on public.sst_incidents (worker_id);
+
+create trigger sst_work_authorizations_touch before update on public.sst_work_authorizations
+  for each row execute function public.core_set_updated_at();
+create trigger sst_trainings_touch before update on public.sst_trainings
+  for each row execute function public.core_set_updated_at();
+create trigger sst_training_participants_touch before update on public.sst_training_participants
+  for each row execute function public.core_set_updated_at();
+create trigger sst_incidents_touch before update on public.sst_incidents
+  for each row execute function public.core_set_updated_at();
+
+alter table public.sst_work_authorizations enable row level security;
+alter table public.sst_authorization_risks enable row level security;
+alter table public.sst_trainings enable row level security;
+alter table public.sst_training_participants enable row level security;
+alter table public.sst_incidents enable row level security;
+
+revoke all on table public.sst_work_authorizations from anon;
+revoke all on table public.sst_authorization_risks from anon;
+revoke all on table public.sst_trainings from anon;
+revoke all on table public.sst_training_participants from anon;
+revoke all on table public.sst_incidents from anon;
+
+grant select, insert, update, delete on table public.sst_work_authorizations to authenticated;
+grant select, insert, update, delete on table public.sst_authorization_risks to authenticated;
+grant select, insert, update, delete on table public.sst_trainings to authenticated;
+grant select, insert, update, delete on table public.sst_training_participants to authenticated;
+grant select, insert, update, delete on table public.sst_incidents to authenticated;
+
+create policy sst_work_authorizations_select on public.sst_work_authorizations for select to authenticated
+  using (public.core_has_sst_access(company_id));
+create policy sst_work_authorizations_manage on public.sst_work_authorizations for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+create policy sst_authorization_risks_select on public.sst_authorization_risks for select to authenticated
+  using (public.core_has_sst_access(company_id));
+create policy sst_authorization_risks_manage on public.sst_authorization_risks for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+create policy sst_trainings_select on public.sst_trainings for select to authenticated
+  using (public.core_has_sst_access(company_id));
+create policy sst_trainings_manage on public.sst_trainings for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+create policy sst_training_participants_select on public.sst_training_participants for select to authenticated
+  using (public.core_has_sst_access(company_id));
+create policy sst_training_participants_manage on public.sst_training_participants for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+create policy sst_incidents_select on public.sst_incidents for select to authenticated
+  using (public.core_has_sst_access(company_id));
+create policy sst_incidents_write on public.sst_incidents for all to authenticated
+  using (public.core_can_upload_sst(company_id))
+  with check (public.core_can_upload_sst(company_id));

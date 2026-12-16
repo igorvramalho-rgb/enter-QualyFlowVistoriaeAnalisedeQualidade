@@ -1,10 +1,11 @@
-import { BookOpen, Building2, ClipboardList, FileText } from "lucide-react";
+import { Activity, BookOpen, Building2, ClipboardList, FileText } from "lucide-react";
 import { NavLink } from "react-router-dom";
 import { cn } from "@/lib/utils";
 
 const links = [
   { to: "/sst", label: "Fundação", icon: Building2, end: true },
   { to: "/sst/tecnico", label: "Cadastro técnico", icon: ClipboardList },
+  { to: "/sst/operacao", label: "Operação", icon: Activity },
   { to: "/sst/biblioteca", label: "Biblioteca", icon: BookOpen },
   { to: "/sst/documentos", label: "Documentos", icon: FileText },
 ];

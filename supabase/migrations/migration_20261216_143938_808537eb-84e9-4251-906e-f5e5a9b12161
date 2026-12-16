@@ -1,0 +1,163 @@
+-- Etapa SST 3A: PGR, riscos, ações e EPI/EPC.
+-- Reutiliza empresas, unidades, trabalhadores e equipamentos existentes.
+
+alter table public.sst_equipment
+  add column if not exists item_kind text not null default 'equipamento'
+    check (item_kind in ('equipamento', 'epi', 'epc'));
+alter table public.sst_equipment
+  add column if not exists ca_number text;
+alter table public.sst_equipment
+  add column if not exists ca_valid_until date;
+
+create unique index if not exists sst_equipment_id_company_unique on public.sst_equipment (id, company_id);
+create unique index if not exists sst_workers_id_company_unique on public.sst_workers (id, company_id);
+create index if not exists sst_equipment_kind_idx on public.sst_equipment (company_id, item_kind);
+
+create table if not exists public.sst_pgr_plans (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  title text not null check (length(btrim(title)) > 0),
+  revision text,
+  status text not null default 'rascunho'
+    check (status in ('rascunho', 'em_revisao', 'vigente', 'arquivado')),
+  responsible_name text,
+  notes text,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (id, company_id),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id)
+);
+
+create table if not exists public.sst_risks (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  pgr_plan_id uuid,
+  unit_id uuid,
+  sector_id uuid,
+  function_id uuid,
+  activity_id uuid,
+  environment_id uuid,
+  hazard text not null check (length(btrim(hazard)) > 0),
+  description text,
+  exposure text,
+  severity integer check (severity between 1 and 5),
+  probability integer check (probability between 1 and 5),
+  classification text check (classification in ('baixo', 'moderado', 'alto', 'critico')),
+  existing_controls text,
+  control_measures text,
+  residual_classification text check (residual_classification in ('baixo', 'moderado', 'alto', 'critico')),
+  status text not null default 'identificado'
+    check (status in ('identificado', 'em_avaliacao', 'controlado', 'arquivado')),
+  review_date date,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (id, company_id),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id),
+  foreign key (sector_id, company_id) references public.sst_sectors(id, company_id),
+  foreign key (function_id, company_id) references public.sst_functions(id, company_id),
+  foreign key (activity_id, company_id) references public.sst_activities(id, company_id),
+  foreign key (environment_id, company_id) references public.sst_environments(id, company_id),
+  foreign key (pgr_plan_id, company_id) references public.sst_pgr_plans(id, company_id)
+);
+
+create table if not exists public.sst_action_plans (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  pgr_plan_id uuid,
+  origin_type text not null default 'other'
+    check (origin_type in ('pgr', 'risk', 'inspection', 'nonconformity', 'incident', 'training', 'other')),
+  origin_id uuid,
+  title text not null check (length(btrim(title)) > 0),
+  description text,
+  responsible_name text,
+  responsible_user_id uuid references public.qualyflow_profiles(user_id) on delete set null,
+  due_date date,
+  priority text not null default 'media' check (priority in ('baixa', 'media', 'alta')),
+  status text not null default 'pendente'
+    check (status in ('pendente', 'em_andamento', 'concluida', 'cancelada')),
+  completed_at timestamptz,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (id, company_id),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id),
+  foreign key (pgr_plan_id, company_id) references public.sst_pgr_plans(id, company_id)
+);
+
+create table if not exists public.sst_ppe_movements (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  equipment_id uuid not null,
+  worker_id uuid,
+  movement_type text not null
+    check (movement_type in ('entrega', 'substituicao', 'devolucao')),
+  movement_date date not null default current_date,
+  quantity integer not null default 1 check (quantity > 0),
+  reason text,
+  notes text,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (id, company_id),
+  foreign key (equipment_id, company_id) references public.sst_equipment(id, company_id),
+  foreign key (worker_id, company_id) references public.sst_workers(id, company_id)
+);
+
+create index if not exists sst_pgr_plans_company_idx on public.sst_pgr_plans (company_id);
+create index if not exists sst_risks_company_idx on public.sst_risks (company_id);
+create index if not exists sst_risks_pgr_idx on public.sst_risks (pgr_plan_id);
+create index if not exists sst_action_plans_company_idx on public.sst_action_plans (company_id);
+create index if not exists sst_action_plans_pgr_idx on public.sst_action_plans (pgr_plan_id);
+create index if not exists sst_action_plans_origin_idx on public.sst_action_plans (company_id, origin_type, origin_id);
+create index if not exists sst_ppe_movements_company_idx on public.sst_ppe_movements (company_id);
+create index if not exists sst_ppe_movements_worker_idx on public.sst_ppe_movements (worker_id);
+create index if not exists sst_ppe_movements_equipment_idx on public.sst_ppe_movements (equipment_id);
+
+create trigger sst_pgr_plans_touch before update on public.sst_pgr_plans
+  for each row execute function public.core_set_updated_at();
+create trigger sst_risks_touch before update on public.sst_risks
+  for each row execute function public.core_set_updated_at();
+create trigger sst_action_plans_touch before update on public.sst_action_plans
+  for each row execute function public.core_set_updated_at();
+
+alter table public.sst_pgr_plans enable row level security;
+alter table public.sst_risks enable row level security;
+alter table public.sst_action_plans enable row level security;
+alter table public.sst_ppe_movements enable row level security;
+
+revoke all on table public.sst_pgr_plans from anon;
+revoke all on table public.sst_risks from anon;
+revoke all on table public.sst_action_plans from anon;
+revoke all on table public.sst_ppe_movements from anon;
+
+grant select, insert, update, delete on table public.sst_pgr_plans to authenticated;
+grant select, insert, update, delete on table public.sst_risks to authenticated;
+grant select, insert, update, delete on table public.sst_action_plans to authenticated;
+grant select, insert, update, delete on table public.sst_ppe_movements to authenticated;
+
+create policy sst_pgr_plans_select on public.sst_pgr_plans for select to authenticated
+  using (public.core_has_sst_access(company_id));
+create policy sst_pgr_plans_manage on public.sst_pgr_plans for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+create policy sst_risks_select on public.sst_risks for select to authenticated
+  using (public.core_has_sst_access(company_id));
+create policy sst_risks_manage on public.sst_risks for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+create policy sst_action_plans_select on public.sst_action_plans for select to authenticated
+  using (public.core_has_sst_access(company_id));
+create policy sst_action_plans_manage on public.sst_action_plans for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+create policy sst_ppe_movements_select on public.sst_ppe_movements for select to authenticated
+  using (public.core_has_sst_access(company_id));
+create policy sst_ppe_movements_write on public.sst_ppe_movements for all to authenticated
+  using (public.core_can_upload_sst(company_id))
+  with check (public.core_can_upload_sst(company_id));

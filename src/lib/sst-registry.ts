@@ -26,6 +26,9 @@ export interface SstSimpleItem {
   manufacturer?: string | null;
   serial?: string | null;
   location?: string | null;
+  item_kind?: string;
+  ca_number?: string | null;
+  ca_valid_until?: string | null;
 }
 
 export interface SstSimpleInput {
@@ -38,6 +41,9 @@ export interface SstSimpleInput {
   manufacturer?: string | null;
   serial?: string | null;
   location?: string | null;
+  itemKind?: string;
+  caNumber?: string | null;
+  caValidUntil?: string | null;
 }
 
 export interface SstDocContext {
@@ -102,6 +108,9 @@ export async function createSimpleItem(
     row.manufacturer = clean(input.manufacturer);
     row.serial = clean(input.serial);
     row.location = clean(input.location);
+    row.item_kind = input.itemKind || "equipamento";
+    row.ca_number = clean(input.caNumber);
+    row.ca_valid_until = input.caValidUntil || null;
   }
   const { data, error } = await untyped.from(table).insert(row).select("*").single();
   fail(error);
@@ -124,6 +133,9 @@ export async function updateSimpleItem(
     patch.manufacturer = clean(input.manufacturer);
     patch.serial = clean(input.serial);
     patch.location = clean(input.location);
+    patch.item_kind = input.itemKind || "equipamento";
+    patch.ca_number = clean(input.caNumber);
+    patch.ca_valid_until = input.caValidUntil || null;
   }
   const { data, error } = await untyped.from(table).update(patch).eq("id", id).select("*").single();
   fail(error);

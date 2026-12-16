@@ -75,6 +75,9 @@ interface SimpleForm {
   manufacturer: string;
   serial: string;
   location: string;
+  itemKind: string;
+  caNumber: string;
+  caValidUntil: string;
 }
 
 const EMPTY_SIMPLE_FORM: SimpleForm = {
@@ -86,6 +89,9 @@ const EMPTY_SIMPLE_FORM: SimpleForm = {
   manufacturer: "",
   serial: "",
   location: "",
+  itemKind: "equipamento",
+  caNumber: "",
+  caValidUntil: "",
 };
 
 interface WorkerForm {
@@ -176,6 +182,9 @@ function SimpleRegistry({
             manufacturer: item.manufacturer ?? "",
             serial: item.serial ?? "",
             location: item.location ?? "",
+            itemKind: item.item_kind ?? "equipamento",
+            caNumber: item.ca_number ?? "",
+            caValidUntil: item.ca_valid_until ?? "",
           }
         : EMPTY_SIMPLE_FORM,
     );
@@ -197,6 +206,9 @@ function SimpleRegistry({
       manufacturer: form.manufacturer,
       serial: form.serial,
       location: form.location,
+      itemKind: form.itemKind,
+      caNumber: form.caNumber,
+      caValidUntil: form.caValidUntil,
     };
     setSaving(true);
     try {
@@ -249,9 +261,12 @@ function SimpleRegistry({
                   </p>
                   {config.isEquipment && (
                     <p className="mt-1 text-xs text-muted-foreground">
+                      {item.item_kind ? `Tipo: ${item.item_kind.toUpperCase()} • ` : ""}
                       {item.manufacturer ? `Fabricante: ${item.manufacturer} • ` : ""}
                       {item.serial ? `Série: ${item.serial} • ` : ""}
                       {item.location || "Local não informado"}
+                      {item.ca_number ? ` • CA: ${item.ca_number}` : ""}
+                      {item.ca_valid_until ? ` • Validade CA: ${item.ca_valid_until}` : ""}
                     </p>
                   )}
                   {item.description && (
@@ -324,6 +339,40 @@ function SimpleRegistry({
               </div>
             </div>
             {config.isEquipment && (
+              <>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="simple-kind">Tipo de item</Label>
+                    <select
+                      id="simple-kind"
+                      className={SELECT_CLASS}
+                      value={form.itemKind}
+                      onChange={(event) => setForm({ ...form, itemKind: event.target.value })}
+                    >
+                      <option value="equipamento">Equipamento</option>
+                      <option value="epi">EPI</option>
+                      <option value="epc">EPC</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="simple-ca">CA</Label>
+                    <Input
+                      id="simple-ca"
+                      value={form.caNumber}
+                      onChange={(event) => setForm({ ...form, caNumber: event.target.value })}
+                      placeholder="Opcional"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="simple-ca-valid">Validade do CA</Label>
+                    <Input
+                      id="simple-ca-valid"
+                      type="date"
+                      value={form.caValidUntil}
+                      onChange={(event) => setForm({ ...form, caValidUntil: event.target.value })}
+                    />
+                  </div>
+                </div>
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="simple-manufacturer">Fabricante</Label>
@@ -350,6 +399,7 @@ function SimpleRegistry({
                   />
                 </div>
               </div>
+              </>
             )}
             <div className="space-y-1.5">
               <Label htmlFor="simple-description">Descrição / observações</Label>
