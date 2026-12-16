@@ -1,0 +1,229 @@
+-- Etapa final SST 4C: biblioteca legal e radar de impacto.
+-- A biblioteca é uma referência global; as versões são registros manuais de fonte oficial.
+-- O radar apenas sinaliza vínculos para revisão humana; não conclui conformidade jurídica.
+
+create table if not exists public.sst_legal_norms (
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique,
+  title text not null check (length(btrim(title)) > 0),
+  issuing_body text not null default 'Ministério do Trabalho e Emprego',
+  status text not null default 'vigente'
+    check (status in ('vigente', 'alterada', 'revogada')),
+  source_name text not null default 'Ministério do Trabalho e Emprego — gov.br',
+  source_url text not null,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.sst_legal_versions (
+  id uuid primary key default gen_random_uuid(),
+  norm_id uuid not null references public.sst_legal_norms(id) on delete cascade,
+  version_label text not null check (length(btrim(version_label)) > 0),
+  published_at date,
+  effective_at date,
+  source_url text not null,
+  consulted_at date not null,
+  change_summary text,
+  is_current boolean not null default false,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (norm_id, version_label)
+);
+
+create unique index if not exists sst_legal_versions_current_unique
+  on public.sst_legal_versions (norm_id) where is_current;
+create index if not exists sst_legal_versions_norm_idx on public.sst_legal_versions (norm_id);
+
+create table if not exists public.sst_legal_links (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  norm_id uuid not null references public.sst_legal_norms(id) on delete cascade,
+  entity_type text not null check (entity_type in (
+    'document', 'technical_report', 'emergency_plan', 'inspection',
+    'incident', 'risk', 'pgr_plan', 'training', 'other'
+  )),
+  entity_id uuid not null,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (norm_id, entity_type, entity_id, company_id)
+);
+
+create table if not exists public.sst_legal_impacts (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  norm_id uuid not null references public.sst_legal_norms(id) on delete cascade,
+  version_id uuid not null references public.sst_legal_versions(id) on delete cascade,
+  entity_type text not null check (entity_type in (
+    'document', 'technical_report', 'emergency_plan', 'inspection',
+    'incident', 'risk', 'pgr_plan', 'training', 'other'
+  )),
+  entity_id uuid not null,
+  status text not null default 'pendente'
+    check (status in ('pendente', 'em_revisao', 'revisado', 'dispensado')),
+  review_notes text,
+  reviewed_by uuid references public.qualyflow_profiles(user_id) on delete set null,
+  reviewed_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (version_id, entity_type, entity_id, company_id)
+);
+
+create index if not exists sst_legal_norms_status_idx on public.sst_legal_norms (status, code);
+create index if not exists sst_legal_links_company_entity_idx on public.sst_legal_links (company_id, entity_type, entity_id);
+create index if not exists sst_legal_links_norm_idx on public.sst_legal_links (norm_id);
+create index if not exists sst_legal_impacts_company_status_idx on public.sst_legal_impacts (company_id, status);
+
+create trigger sst_legal_norms_touch before update on public.sst_legal_norms
+  for each row execute function public.core_set_updated_at();
+
+create or replace function public.sst_legal_versions_before()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.is_current then
+    update public.sst_legal_versions
+      set is_current = false
+      where norm_id = new.norm_id and id <> new.id and is_current;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger sst_legal_versions_before
+  before insert or update of is_current on public.sst_legal_versions
+  for each row execute function public.sst_legal_versions_before();
+
+create or replace function public.sst_legal_versions_after()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.is_current then
+    -- O primeiro registro de consulta não cria impacto; uma nova versão cria.
+    if exists (
+      select 1 from public.sst_legal_versions
+      where norm_id = new.norm_id and id <> new.id
+    ) then
+      insert into public.sst_legal_impacts (
+        company_id, norm_id, version_id, entity_type, entity_id, status
+      )
+      select l.company_id, new.norm_id, new.id, l.entity_type, l.entity_id, 'pendente'
+      from public.sst_legal_links l
+      where l.norm_id = new.norm_id
+      on conflict (version_id, entity_type, entity_id, company_id) do nothing;
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+create trigger sst_legal_versions_after
+  after insert or update of is_current on public.sst_legal_versions
+  for each row execute function public.sst_legal_versions_after();
+
+alter table public.sst_legal_norms enable row level security;
+alter table public.sst_legal_versions enable row level security;
+alter table public.sst_legal_links enable row level security;
+alter table public.sst_legal_impacts enable row level security;
+
+revoke all on table public.sst_legal_norms from anon;
+revoke all on table public.sst_legal_versions from anon;
+revoke all on table public.sst_legal_links from anon;
+revoke all on table public.sst_legal_impacts from anon;
+
+grant select, insert, update, delete on table public.sst_legal_norms to authenticated;
+grant select, insert, update, delete on table public.sst_legal_versions to authenticated;
+grant select, insert, update, delete on table public.sst_legal_links to authenticated;
+grant select, insert, update, delete on table public.sst_legal_impacts to authenticated;
+
+create policy sst_legal_norms_select on public.sst_legal_norms
+  for select to authenticated using (public.core_has_any_sst_access());
+create policy sst_legal_norms_manage on public.sst_legal_norms
+  for all to authenticated
+  using (public.core_is_sst_platform_admin())
+  with check (public.core_is_sst_platform_admin());
+
+create policy sst_legal_versions_select on public.sst_legal_versions
+  for select to authenticated using (public.core_has_any_sst_access());
+create policy sst_legal_versions_manage on public.sst_legal_versions
+  for all to authenticated
+  using (public.core_is_sst_platform_admin())
+  with check (public.core_is_sst_platform_admin());
+
+create policy sst_legal_links_select on public.sst_legal_links
+  for select to authenticated using (public.core_has_sst_access(company_id));
+create policy sst_legal_links_manage on public.sst_legal_links
+  for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+create policy sst_legal_impacts_select on public.sst_legal_impacts
+  for select to authenticated using (public.core_has_sst_access(company_id));
+create policy sst_legal_impacts_manage on public.sst_legal_impacts
+  for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+-- Biblioteca inicial de NRs, baseada na página oficial de normas vigentes consultada em 16/12/2026.
+-- Não há resumo de obrigações nem interpretação legal nesta carga; o texto oficial prevalece.
+insert into public.sst_legal_norms (code, title, status, source_url, notes) values
+  ('NR-1', 'Disposições Gerais e Gerenciamento de Riscos Ocupacionais', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-2', 'Inspeção Prévia', 'revogada', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Norma indicada como revogada na página oficial consultada em 16/12/2026.'),
+  ('NR-3', 'Embargo e Interdição', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-4', 'Serviços Especializados em Segurança e em Medicina do Trabalho', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-5', 'Comissão Interna de Prevenção de Acidentes e de Assédio — CIPA', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-6', 'Equipamento de Proteção Individual — EPI', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-7', 'Programa de Controle Médico de Saúde Ocupacional', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-8', 'Edificações', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-9', 'Avaliação e Controle das Exposições Ocupacionais a Agentes Físicos, Químicos e Biológicos', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-10', 'Segurança em Instalações e Serviços em Eletricidade', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-11', 'Transporte, Movimentação, Armazenagem e Manuseio de Materiais', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-12', 'Segurança no Trabalho em Máquinas e Equipamentos', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-13', 'Caldeiras, Vasos de Pressão e Tubulações e Tanques Metálicos de Armazenamento', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-14', 'Fornos', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-15', 'Atividades e Operações Insalubres', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-16', 'Atividades e Operações Perigosas', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-17', 'Ergonomia', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-18', 'Segurança e Saúde no Trabalho na Indústria da Construção', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-19', 'Explosivos', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-20', 'Segurança e Saúde no Trabalho com Inflamáveis e Combustíveis', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-21', 'Trabalhos a Céu Aberto', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-22', 'Segurança e Saúde Ocupacional na Mineração', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-23', 'Proteção Contra Incêndios', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-24', 'Condições Sanitárias e de Conforto nos Locais de Trabalho', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-25', 'Resíduos Industriais', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-26', 'Sinalização de Segurança', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-27', 'Registro Profissional do Técnico de Segurança do Trabalho', 'revogada', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Norma indicada como revogada na página oficial consultada em 16/12/2026.'),
+  ('NR-28', 'Fiscalização e Penalidades', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-29', 'Segurança e Saúde no Trabalho Portuário', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-30', 'Segurança e Saúde no Trabalho Aquaviário', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-31', 'Segurança e Saúde no Trabalho na Agricultura, Pecuária, Silvicultura, Exploração Florestal e Aquicultura', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-32', 'Segurança e Saúde no Trabalho em Serviços de Saúde', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-33', 'Segurança e Saúde nos Trabalhos em Espaços Confinados', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-34', 'Condições e Meio Ambiente de Trabalho na Indústria da Construção, Reparação e Desmonte Naval', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-35', 'Trabalho em Altura', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-36', 'Segurança e Saúde no Trabalho em Empresas de Abate e Processamento de Carnes e Derivados', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-37', 'Segurança e Saúde em Plataformas de Petróleo', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.'),
+  ('NR-38', 'Segurança e Saúde no Trabalho nas Atividades de Limpeza Urbana e Manejo de Resíduos Sólidos', 'vigente', 'https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes', 'Fonte oficial consultada em 16/12/2026; consulte o texto vigente.')
+on conflict (code) do nothing;
+
+insert into public.sst_legal_versions (
+  norm_id, version_label, source_url, consulted_at, change_summary, is_current
+)
+select
+  n.id,
+  'Consulta à fonte oficial — 16/12/2026',
+  n.source_url,
+  date '2026-12-16',
+  'Registro inicial de consulta à fonte oficial. Versões normativas devem ser cadastradas a partir do documento oficial, com revisão humana.',
+  true
+from public.sst_legal_norms n
+where not exists (
+  select 1 from public.sst_legal_versions v where v.norm_id = n.id
+)
+on conflict (norm_id, version_label) do nothing;

@@ -1,0 +1,229 @@
+-- Etapa final SST 4B: emergência, incêndio, brigadas, simulados, equipamentos e rotas.
+
+create table if not exists public.sst_emergency_plans (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  title text not null check (length(btrim(title)) > 0),
+  revision text,
+  description text,
+  scope text,
+  activation_criteria text,
+  emergency_resources text,
+  responsible_name text,
+  status text not null default 'rascunho'
+    check (status in ('rascunho', 'em_revisao', 'vigente', 'arquivado')),
+  effective_date date,
+  review_date date,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (id, company_id),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id)
+);
+
+create table if not exists public.sst_emergency_brigades (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  name text not null check (length(btrim(name)) > 0),
+  coordinator_name text,
+  contact text,
+  status text not null default 'ativa' check (status in ('ativa', 'inativa')),
+  notes text,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (id, company_id),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id)
+);
+
+create table if not exists public.sst_emergency_brigade_members (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  brigade_id uuid not null,
+  worker_id uuid not null,
+  role text,
+  training_valid_until date,
+  active boolean not null default true,
+  notes text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (brigade_id, worker_id),
+  foreign key (brigade_id, company_id)
+    references public.sst_emergency_brigades(id, company_id) on delete cascade,
+  foreign key (worker_id, company_id)
+    references public.sst_workers(id, company_id) on delete cascade
+);
+
+create table if not exists public.sst_emergency_drills (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  title text not null check (length(btrim(title)) > 0),
+  scheduled_at timestamptz,
+  performed_at timestamptz,
+  participants_count integer check (participants_count is null or participants_count >= 0),
+  scenario text,
+  evaluation text,
+  status text not null default 'planejado'
+    check (status in ('planejado', 'realizado', 'cancelado')),
+  notes text,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (id, company_id),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id)
+);
+
+create table if not exists public.sst_fire_equipment (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  equipment_type text not null check (equipment_type in (
+    'extintor', 'hidrante', 'alarme', 'iluminacao', 'rota_fuga', 'sinalizacao', 'outro'
+  )),
+  name text not null check (length(btrim(name)) > 0),
+  code text,
+  location text,
+  description text,
+  inspection_due_at date,
+  status text not null default 'ativo' check (status in ('ativo', 'inativo', 'manutencao')),
+  notes text,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (id, company_id),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id)
+);
+
+create table if not exists public.sst_fire_equipment_inspections (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  equipment_id uuid not null,
+  inspected_at date not null default current_date,
+  inspector_name text,
+  result text not null default 'conforme' check (result in ('conforme', 'nao_conforme')),
+  notes text,
+  next_due_at date,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (id, company_id),
+  foreign key (equipment_id, company_id)
+    references public.sst_fire_equipment(id, company_id) on delete cascade
+);
+
+create table if not exists public.sst_emergency_occurrences (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  occurrence_type text not null check (occurrence_type in (
+    'incendio', 'principio_incendio', 'evacuacao', 'falha_equipamento', 'outro'
+  )),
+  occurred_at timestamptz not null default now(),
+  description text not null,
+  actions text,
+  status text not null default 'aberto'
+    check (status in ('aberto', 'em_tratamento', 'encerrado')),
+  notes text,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (id, company_id),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id)
+);
+
+create index if not exists sst_emergency_plans_company_idx on public.sst_emergency_plans (company_id, status);
+create index if not exists sst_emergency_brigades_company_idx on public.sst_emergency_brigades (company_id, status);
+create index if not exists sst_emergency_brigade_members_brigade_idx on public.sst_emergency_brigade_members (brigade_id);
+create index if not exists sst_emergency_drills_company_idx on public.sst_emergency_drills (company_id, status);
+create index if not exists sst_fire_equipment_company_idx on public.sst_fire_equipment (company_id, equipment_type, status);
+create index if not exists sst_fire_equipment_due_idx on public.sst_fire_equipment (company_id, inspection_due_at);
+create index if not exists sst_fire_inspections_equipment_idx on public.sst_fire_equipment_inspections (equipment_id);
+create index if not exists sst_emergency_occurrences_company_idx on public.sst_emergency_occurrences (company_id, status);
+
+create trigger sst_emergency_plans_touch before update on public.sst_emergency_plans
+  for each row execute function public.core_set_updated_at();
+create trigger sst_emergency_brigades_touch before update on public.sst_emergency_brigades
+  for each row execute function public.core_set_updated_at();
+create trigger sst_emergency_brigade_members_touch before update on public.sst_emergency_brigade_members
+  for each row execute function public.core_set_updated_at();
+create trigger sst_emergency_drills_touch before update on public.sst_emergency_drills
+  for each row execute function public.core_set_updated_at();
+create trigger sst_fire_equipment_touch before update on public.sst_fire_equipment
+  for each row execute function public.core_set_updated_at();
+create trigger sst_emergency_occurrences_touch before update on public.sst_emergency_occurrences
+  for each row execute function public.core_set_updated_at();
+
+alter table public.sst_emergency_plans enable row level security;
+alter table public.sst_emergency_brigades enable row level security;
+alter table public.sst_emergency_brigade_members enable row level security;
+alter table public.sst_emergency_drills enable row level security;
+alter table public.sst_fire_equipment enable row level security;
+alter table public.sst_fire_equipment_inspections enable row level security;
+alter table public.sst_emergency_occurrences enable row level security;
+
+revoke all on table public.sst_emergency_plans from anon;
+revoke all on table public.sst_emergency_brigades from anon;
+revoke all on table public.sst_emergency_brigade_members from anon;
+revoke all on table public.sst_emergency_drills from anon;
+revoke all on table public.sst_fire_equipment from anon;
+revoke all on table public.sst_fire_equipment_inspections from anon;
+revoke all on table public.sst_emergency_occurrences from anon;
+
+grant select, insert, update, delete on table public.sst_emergency_plans to authenticated;
+grant select, insert, update, delete on table public.sst_emergency_brigades to authenticated;
+grant select, insert, update, delete on table public.sst_emergency_brigade_members to authenticated;
+grant select, insert, update, delete on table public.sst_emergency_drills to authenticated;
+grant select, insert, update, delete on table public.sst_fire_equipment to authenticated;
+grant select, insert, update, delete on table public.sst_fire_equipment_inspections to authenticated;
+grant select, insert, update, delete on table public.sst_emergency_occurrences to authenticated;
+
+create policy sst_emergency_plans_select on public.sst_emergency_plans
+  for select to authenticated using (public.core_has_sst_access(company_id));
+create policy sst_emergency_plans_manage on public.sst_emergency_plans
+  for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+create policy sst_emergency_brigades_select on public.sst_emergency_brigades
+  for select to authenticated using (public.core_has_sst_access(company_id));
+create policy sst_emergency_brigades_manage on public.sst_emergency_brigades
+  for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+create policy sst_emergency_brigade_members_select on public.sst_emergency_brigade_members
+  for select to authenticated using (public.core_has_sst_access(company_id));
+create policy sst_emergency_brigade_members_manage on public.sst_emergency_brigade_members
+  for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+create policy sst_emergency_drills_select on public.sst_emergency_drills
+  for select to authenticated using (public.core_has_sst_access(company_id));
+create policy sst_emergency_drills_manage on public.sst_emergency_drills
+  for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
+
+create policy sst_fire_equipment_select on public.sst_fire_equipment
+  for select to authenticated using (public.core_has_sst_access(company_id));
+create policy sst_fire_equipment_write on public.sst_fire_equipment
+  for all to authenticated
+  using (public.core_can_upload_sst(company_id))
+  with check (public.core_can_upload_sst(company_id));
+
+create policy sst_fire_inspections_select on public.sst_fire_equipment_inspections
+  for select to authenticated using (public.core_has_sst_access(company_id));
+create policy sst_fire_inspections_write on public.sst_fire_equipment_inspections
+  for all to authenticated
+  using (public.core_can_upload_sst(company_id))
+  with check (public.core_can_upload_sst(company_id));
+
+create policy sst_emergency_occurrences_select on public.sst_emergency_occurrences
+  for select to authenticated using (public.core_has_sst_access(company_id));
+create policy sst_emergency_occurrences_write on public.sst_emergency_occurrences
+  for all to authenticated
+  using (public.core_can_upload_sst(company_id))
+  with check (public.core_can_upload_sst(company_id));

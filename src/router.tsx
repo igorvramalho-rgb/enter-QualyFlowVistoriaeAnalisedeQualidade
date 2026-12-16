@@ -19,6 +19,7 @@ const AuditorRelatorioEditor = lazy(() => import("./pages/auditor/AuditorRelator
 const SstFoundation = lazy(() => import("./pages/sst/SstFoundation"));
 const SstTechnical = lazy(() => import("./pages/sst/SstTechnical"));
 const SstOperations = lazy(() => import("./pages/sst/SstOperations"));
+const SstManagement = lazy(() => import("./pages/sst/SstManagement"));
 const SstLibrary = lazy(() => import("./pages/sst/SstLibrary"));
 const SstDocuments = lazy(() => import("./pages/sst/SstDocuments"));
 const SstDocumentEditor = lazy(() => import("./pages/sst/SstDocumentEditor"));
@@ -164,6 +165,15 @@ export const routers = [
         element: (
           <Suspense fallback={<RouteFallback />}>
             <SstOperations />
+          </Suspense>
+        ),
+      },
+      {
+        path: "sst/gestao",
+        name: "sst-gestao",
+        element: (
+          <Suspense fallback={<RouteFallback />}>
+            <SstManagement />
           </Suspense>
         ),
       },

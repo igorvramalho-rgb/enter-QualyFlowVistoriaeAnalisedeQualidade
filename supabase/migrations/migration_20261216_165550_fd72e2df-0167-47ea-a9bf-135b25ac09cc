@@ -1,0 +1,10 @@
+update public.sst_legal_norms
+set source_url = 'https://www.gov.br/trabalho-e-emprego/pt-br/assuntos/inspecao-do-trabalho/seguranca-e-saude-no-trabalho/ctpp-nrs/norma-regulamentadora-no-37-nr-37'
+where code = 'NR-37';
+
+update public.sst_legal_versions v
+set source_url = n.source_url
+from public.sst_legal_norms n
+where v.norm_id = n.id
+  and n.code = 'NR-37'
+  and v.version_label = 'Consulta à fonte oficial — 16/12/2026';

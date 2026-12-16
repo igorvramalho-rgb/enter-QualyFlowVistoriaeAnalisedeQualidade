@@ -4419,6 +4419,61 @@ export type Database = {
           },
         ]
       }
+      sst_attachments: {
+        Row: {
+          company_id: string
+          created_at: string
+          entity_id: string
+          entity_type: string
+          file_name: string
+          id: string
+          label: string | null
+          mime_type: string | null
+          size_bytes: number | null
+          storage_path: string
+          uploaded_by: string | null
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          entity_id: string
+          entity_type: string
+          file_name: string
+          id?: string
+          label?: string | null
+          mime_type?: string | null
+          size_bytes?: number | null
+          storage_path: string
+          uploaded_by?: string | null
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          entity_id?: string
+          entity_type?: string
+          file_name?: string
+          id?: string
+          label?: string | null
+          mime_type?: string | null
+          size_bytes?: number | null
+          storage_path?: string
+          uploaded_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_attachments_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_attachments_uploaded_by_fkey"
+            columns: ["uploaded_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
       sst_authorization_risks: {
         Row: {
           authorization_id: string
@@ -4620,6 +4675,107 @@ export type Database = {
           },
         ]
       }
+      sst_document_controls: {
+        Row: {
+          company_id: string
+          created_at: string
+          document_id: string
+          expires_at: string | null
+          notes: string | null
+          review_due_at: string | null
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          document_id: string
+          expires_at?: string | null
+          notes?: string | null
+          review_due_at?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          document_id?: string
+          expires_at?: string | null
+          notes?: string | null
+          review_due_at?: string | null
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_document_controls_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_document_controls_document_id_fkey"
+            columns: ["document_id"]
+            referencedRelation: "sst_documents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_document_controls_updated_by_fkey"
+            columns: ["updated_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+        ]
+      }
+      sst_document_links: {
+        Row: {
+          company_id: string
+          created_at: string
+          created_by: string | null
+          document_id: string
+          entity_id: string
+          entity_type: string
+          id: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          document_id: string
+          entity_id: string
+          entity_type: string
+          id?: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          document_id?: string
+          entity_id?: string
+          entity_type?: string
+          id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_document_links_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_document_links_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_document_links_document_id_fkey"
+            columns: ["document_id"]
+            referencedRelation: "sst_documents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       sst_document_versions: {
         Row: {
           change_note: string | null
@@ -4778,6 +4934,335 @@ export type Database = {
           },
         ]
       }
+      sst_emergency_brigade_members: {
+        Row: {
+          active: boolean
+          brigade_id: string
+          company_id: string
+          created_at: string
+          id: string
+          notes: string | null
+          role: string | null
+          training_valid_until: string | null
+          updated_at: string
+          worker_id: string
+        }
+        Insert: {
+          active?: boolean
+          brigade_id: string
+          company_id: string
+          created_at?: string
+          id?: string
+          notes?: string | null
+          role?: string | null
+          training_valid_until?: string | null
+          updated_at?: string
+          worker_id: string
+        }
+        Update: {
+          active?: boolean
+          brigade_id?: string
+          company_id?: string
+          created_at?: string
+          id?: string
+          notes?: string | null
+          role?: string | null
+          training_valid_until?: string | null
+          updated_at?: string
+          worker_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_emergency_brigade_members_brigade_id_company_id_fkey"
+            columns: ["brigade_id", "company_id"]
+            referencedRelation: "sst_emergency_brigades"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "sst_emergency_brigade_members_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_emergency_brigade_members_worker_id_company_id_fkey"
+            columns: ["worker_id", "company_id"]
+            referencedRelation: "sst_workers"
+            referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
+      sst_emergency_brigades: {
+        Row: {
+          company_id: string
+          contact: string | null
+          coordinator_name: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          name: string
+          notes: string | null
+          status: string
+          unit_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          company_id: string
+          contact?: string | null
+          coordinator_name?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name: string
+          notes?: string | null
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          company_id?: string
+          contact?: string | null
+          coordinator_name?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          name?: string
+          notes?: string | null
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_emergency_brigades_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_emergency_brigades_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_emergency_brigades_unit_id_company_id_fkey"
+            columns: ["unit_id", "company_id"]
+            referencedRelation: "core_units"
+            referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
+      sst_emergency_drills: {
+        Row: {
+          company_id: string
+          created_at: string
+          created_by: string | null
+          evaluation: string | null
+          id: string
+          notes: string | null
+          participants_count: number | null
+          performed_at: string | null
+          scenario: string | null
+          scheduled_at: string | null
+          status: string
+          title: string
+          unit_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          evaluation?: string | null
+          id?: string
+          notes?: string | null
+          participants_count?: number | null
+          performed_at?: string | null
+          scenario?: string | null
+          scheduled_at?: string | null
+          status?: string
+          title: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          evaluation?: string | null
+          id?: string
+          notes?: string | null
+          participants_count?: number | null
+          performed_at?: string | null
+          scenario?: string | null
+          scheduled_at?: string | null
+          status?: string
+          title?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_emergency_drills_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_emergency_drills_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_emergency_drills_unit_id_company_id_fkey"
+            columns: ["unit_id", "company_id"]
+            referencedRelation: "core_units"
+            referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
+      sst_emergency_occurrences: {
+        Row: {
+          actions: string | null
+          company_id: string
+          created_at: string
+          created_by: string | null
+          description: string
+          id: string
+          notes: string | null
+          occurred_at: string
+          occurrence_type: string
+          status: string
+          unit_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          actions?: string | null
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          description: string
+          id?: string
+          notes?: string | null
+          occurred_at?: string
+          occurrence_type: string
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          actions?: string | null
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          id?: string
+          notes?: string | null
+          occurred_at?: string
+          occurrence_type?: string
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_emergency_occurrences_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_emergency_occurrences_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_emergency_occurrences_unit_id_company_id_fkey"
+            columns: ["unit_id", "company_id"]
+            referencedRelation: "core_units"
+            referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
+      sst_emergency_plans: {
+        Row: {
+          activation_criteria: string | null
+          company_id: string
+          created_at: string
+          created_by: string | null
+          description: string | null
+          effective_date: string | null
+          emergency_resources: string | null
+          id: string
+          responsible_name: string | null
+          review_date: string | null
+          revision: string | null
+          scope: string | null
+          status: string
+          title: string
+          unit_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          activation_criteria?: string | null
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          effective_date?: string | null
+          emergency_resources?: string | null
+          id?: string
+          responsible_name?: string | null
+          review_date?: string | null
+          revision?: string | null
+          scope?: string | null
+          status?: string
+          title: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          activation_criteria?: string | null
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          effective_date?: string | null
+          emergency_resources?: string | null
+          id?: string
+          responsible_name?: string | null
+          review_date?: string | null
+          revision?: string | null
+          scope?: string | null
+          status?: string
+          title?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_emergency_plans_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_emergency_plans_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_emergency_plans_unit_id_company_id_fkey"
+            columns: ["unit_id", "company_id"]
+            referencedRelation: "core_units"
+            referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
       sst_environments: {
         Row: {
           code: string | null
@@ -4908,6 +5393,228 @@ export type Database = {
             foreignKeyName: "sst_equipment_unit_id_company_id_fkey"
             columns: ["unit_id", "company_id"]
             referencedRelation: "core_units"
+            referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
+      sst_esocial_events: {
+        Row: {
+          company_id: string
+          created_at: string
+          created_by: string | null
+          event_type: string
+          exported_at: string | null
+          id: string
+          notes: string | null
+          prepared_payload: Json
+          reference_date: string
+          reviewed_at: string | null
+          reviewed_by: string | null
+          source_id: string | null
+          source_type: string
+          status: string
+          summary: string | null
+          unit_id: string | null
+          updated_at: string
+          worker_id: string | null
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          event_type: string
+          exported_at?: string | null
+          id?: string
+          notes?: string | null
+          prepared_payload?: Json
+          reference_date?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          source_id?: string | null
+          source_type?: string
+          status?: string
+          summary?: string | null
+          unit_id?: string | null
+          updated_at?: string
+          worker_id?: string | null
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          event_type?: string
+          exported_at?: string | null
+          id?: string
+          notes?: string | null
+          prepared_payload?: Json
+          reference_date?: string
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          source_id?: string | null
+          source_type?: string
+          status?: string
+          summary?: string | null
+          unit_id?: string | null
+          updated_at?: string
+          worker_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_esocial_events_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_esocial_events_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_esocial_events_reviewed_by_fkey"
+            columns: ["reviewed_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_esocial_events_unit_id_company_id_fkey"
+            columns: ["unit_id", "company_id"]
+            referencedRelation: "core_units"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "sst_esocial_events_worker_id_company_id_fkey"
+            columns: ["worker_id", "company_id"]
+            referencedRelation: "sst_workers"
+            referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
+      sst_fire_equipment: {
+        Row: {
+          code: string | null
+          company_id: string
+          created_at: string
+          created_by: string | null
+          description: string | null
+          equipment_type: string
+          id: string
+          inspection_due_at: string | null
+          location: string | null
+          name: string
+          notes: string | null
+          status: string
+          unit_id: string | null
+          updated_at: string
+        }
+        Insert: {
+          code?: string | null
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          equipment_type: string
+          id?: string
+          inspection_due_at?: string | null
+          location?: string | null
+          name: string
+          notes?: string | null
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Update: {
+          code?: string | null
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          equipment_type?: string
+          id?: string
+          inspection_due_at?: string | null
+          location?: string | null
+          name?: string
+          notes?: string | null
+          status?: string
+          unit_id?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_fire_equipment_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_fire_equipment_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_fire_equipment_unit_id_company_id_fkey"
+            columns: ["unit_id", "company_id"]
+            referencedRelation: "core_units"
+            referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
+      sst_fire_equipment_inspections: {
+        Row: {
+          company_id: string
+          created_at: string
+          created_by: string | null
+          equipment_id: string
+          id: string
+          inspected_at: string
+          inspector_name: string | null
+          next_due_at: string | null
+          notes: string | null
+          result: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          equipment_id: string
+          id?: string
+          inspected_at?: string
+          inspector_name?: string | null
+          next_due_at?: string | null
+          notes?: string | null
+          result?: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          equipment_id?: string
+          id?: string
+          inspected_at?: string
+          inspector_name?: string | null
+          next_due_at?: string | null
+          notes?: string | null
+          result?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_fire_equipment_inspections_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_fire_equipment_inspections_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_fire_equipment_inspections_equipment_id_company_id_fkey"
+            columns: ["equipment_id", "company_id"]
+            referencedRelation: "sst_fire_equipment"
             referencedColumns: ["id", "company_id"]
           },
         ]
@@ -5244,6 +5951,216 @@ export type Database = {
             columns: ["unit_id", "company_id"]
             referencedRelation: "core_units"
             referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
+      sst_legal_impacts: {
+        Row: {
+          company_id: string
+          created_at: string
+          entity_id: string
+          entity_type: string
+          id: string
+          norm_id: string
+          review_notes: string | null
+          reviewed_at: string | null
+          reviewed_by: string | null
+          status: string
+          version_id: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          entity_id: string
+          entity_type: string
+          id?: string
+          norm_id: string
+          review_notes?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          version_id: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          entity_id?: string
+          entity_type?: string
+          id?: string
+          norm_id?: string
+          review_notes?: string | null
+          reviewed_at?: string | null
+          reviewed_by?: string | null
+          status?: string
+          version_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_legal_impacts_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_legal_impacts_norm_id_fkey"
+            columns: ["norm_id"]
+            referencedRelation: "sst_legal_norms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_legal_impacts_reviewed_by_fkey"
+            columns: ["reviewed_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_legal_impacts_version_id_fkey"
+            columns: ["version_id"]
+            referencedRelation: "sst_legal_versions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sst_legal_links: {
+        Row: {
+          company_id: string
+          created_at: string
+          created_by: string | null
+          entity_id: string
+          entity_type: string
+          id: string
+          norm_id: string
+        }
+        Insert: {
+          company_id: string
+          created_at?: string
+          created_by?: string | null
+          entity_id: string
+          entity_type: string
+          id?: string
+          norm_id: string
+        }
+        Update: {
+          company_id?: string
+          created_at?: string
+          created_by?: string | null
+          entity_id?: string
+          entity_type?: string
+          id?: string
+          norm_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_legal_links_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_legal_links_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_legal_links_norm_id_fkey"
+            columns: ["norm_id"]
+            referencedRelation: "sst_legal_norms"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      sst_legal_norms: {
+        Row: {
+          code: string
+          created_at: string
+          id: string
+          issuing_body: string
+          notes: string | null
+          source_name: string
+          source_url: string
+          status: string
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          code: string
+          created_at?: string
+          id?: string
+          issuing_body?: string
+          notes?: string | null
+          source_name?: string
+          source_url: string
+          status?: string
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          code?: string
+          created_at?: string
+          id?: string
+          issuing_body?: string
+          notes?: string | null
+          source_name?: string
+          source_url?: string
+          status?: string
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      sst_legal_versions: {
+        Row: {
+          change_summary: string | null
+          consulted_at: string
+          created_at: string
+          created_by: string | null
+          effective_at: string | null
+          id: string
+          is_current: boolean
+          norm_id: string
+          published_at: string | null
+          source_url: string
+          version_label: string
+        }
+        Insert: {
+          change_summary?: string | null
+          consulted_at: string
+          created_at?: string
+          created_by?: string | null
+          effective_at?: string | null
+          id?: string
+          is_current?: boolean
+          norm_id: string
+          published_at?: string | null
+          source_url: string
+          version_label: string
+        }
+        Update: {
+          change_summary?: string | null
+          consulted_at?: string
+          created_at?: string
+          created_by?: string | null
+          effective_at?: string | null
+          id?: string
+          is_current?: boolean
+          norm_id?: string
+          published_at?: string | null
+          source_url?: string
+          version_label?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_legal_versions_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_legal_versions_norm_id_fkey"
+            columns: ["norm_id"]
+            referencedRelation: "sst_legal_norms"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -5694,6 +6611,133 @@ export type Database = {
             columns: ["unit_id", "company_id"]
             referencedRelation: "core_units"
             referencedColumns: ["id", "company_id"]
+          },
+        ]
+      }
+      sst_technical_reports: {
+        Row: {
+          company_id: string
+          conclusions: string | null
+          created_at: string
+          created_by: string | null
+          id: string
+          instruments: string | null
+          issued_at: string | null
+          limitations: string | null
+          measurement_conditions: string | null
+          measurements: string | null
+          methodology: string | null
+          objective: string | null
+          professional_body: string | null
+          professional_registration: string | null
+          report_type: string
+          responsible_name: string | null
+          results_summary: string | null
+          scope: string | null
+          status: string
+          technical_data: Json
+          technical_notes: string | null
+          title: string
+          unit_id: string | null
+          updated_at: string
+          valid_until: string | null
+          validated_at: string | null
+          validated_by: string | null
+          validator_body: string | null
+          validator_name: string | null
+          validator_note: string | null
+          validator_registration: string | null
+        }
+        Insert: {
+          company_id: string
+          conclusions?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          instruments?: string | null
+          issued_at?: string | null
+          limitations?: string | null
+          measurement_conditions?: string | null
+          measurements?: string | null
+          methodology?: string | null
+          objective?: string | null
+          professional_body?: string | null
+          professional_registration?: string | null
+          report_type: string
+          responsible_name?: string | null
+          results_summary?: string | null
+          scope?: string | null
+          status?: string
+          technical_data?: Json
+          technical_notes?: string | null
+          title: string
+          unit_id?: string | null
+          updated_at?: string
+          valid_until?: string | null
+          validated_at?: string | null
+          validated_by?: string | null
+          validator_body?: string | null
+          validator_name?: string | null
+          validator_note?: string | null
+          validator_registration?: string | null
+        }
+        Update: {
+          company_id?: string
+          conclusions?: string | null
+          created_at?: string
+          created_by?: string | null
+          id?: string
+          instruments?: string | null
+          issued_at?: string | null
+          limitations?: string | null
+          measurement_conditions?: string | null
+          measurements?: string | null
+          methodology?: string | null
+          objective?: string | null
+          professional_body?: string | null
+          professional_registration?: string | null
+          report_type?: string
+          responsible_name?: string | null
+          results_summary?: string | null
+          scope?: string | null
+          status?: string
+          technical_data?: Json
+          technical_notes?: string | null
+          title?: string
+          unit_id?: string | null
+          updated_at?: string
+          valid_until?: string | null
+          validated_at?: string | null
+          validated_by?: string | null
+          validator_body?: string | null
+          validator_name?: string | null
+          validator_note?: string | null
+          validator_registration?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "sst_technical_reports_company_id_fkey"
+            columns: ["company_id"]
+            referencedRelation: "core_companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "sst_technical_reports_created_by_fkey"
+            columns: ["created_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "sst_technical_reports_unit_id_company_id_fkey"
+            columns: ["unit_id", "company_id"]
+            referencedRelation: "core_units"
+            referencedColumns: ["id", "company_id"]
+          },
+          {
+            foreignKeyName: "sst_technical_reports_validated_by_fkey"
+            columns: ["validated_by"]
+            referencedRelation: "qualyflow_profiles"
+            referencedColumns: ["user_id"]
           },
         ]
       }

@@ -1,0 +1,51 @@
+-- Etapa final SST 4D: organização preparatória para eventos eSocial SST.
+-- Não há transmissão oficial, assinatura digital ou geração de XML oficial nesta etapa.
+
+create table if not exists public.sst_esocial_events (
+  id uuid primary key default gen_random_uuid(),
+  company_id uuid not null references public.core_companies(id) on delete cascade,
+  unit_id uuid,
+  event_type text not null check (event_type in ('S-2210', 'S-2220', 'S-2240')),
+  source_type text not null default 'manual'
+    check (source_type in ('incident', 'risk', 'ppe_movement', 'training', 'technical_report', 'manual', 'other')),
+  source_id uuid,
+  worker_id uuid,
+  reference_date date not null default current_date,
+  summary text,
+  prepared_payload jsonb not null default '{}'::jsonb check (jsonb_typeof(prepared_payload) = 'object'),
+  status text not null default 'pendente'
+    check (status in ('pendente', 'em_revisao', 'pronto', 'exportado', 'dispensado')),
+  notes text,
+  reviewed_by uuid references public.qualyflow_profiles(user_id) on delete set null,
+  reviewed_at timestamptz,
+  exported_at timestamptz,
+  created_by uuid default auth.uid() references public.qualyflow_profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (id, company_id),
+  foreign key (unit_id, company_id) references public.core_units(id, company_id),
+  foreign key (worker_id, company_id) references public.sst_workers(id, company_id)
+);
+
+create unique index if not exists sst_esocial_source_event_unique
+  on public.sst_esocial_events (company_id, event_type, source_type, source_id)
+  where source_id is not null;
+create index if not exists sst_esocial_company_status_idx
+  on public.sst_esocial_events (company_id, status, event_type);
+create index if not exists sst_esocial_worker_idx
+  on public.sst_esocial_events (company_id, worker_id);
+
+create trigger sst_esocial_events_touch before update on public.sst_esocial_events
+  for each row execute function public.core_set_updated_at();
+
+alter table public.sst_esocial_events enable row level security;
+
+revoke all on table public.sst_esocial_events from anon;
+grant select, insert, update, delete on table public.sst_esocial_events to authenticated;
+
+create policy sst_esocial_events_select on public.sst_esocial_events
+  for select to authenticated using (public.core_has_sst_access(company_id));
+create policy sst_esocial_events_manage on public.sst_esocial_events
+  for all to authenticated
+  using (public.core_can_manage_sst_company(company_id))
+  with check (public.core_can_manage_sst_company(company_id));
