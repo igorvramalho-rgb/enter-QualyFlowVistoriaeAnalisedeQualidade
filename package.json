@@ -74,7 +74,7 @@
     "tailwindcss-animate": "^1.0.7",
     "tesseract.js": "^5.1.1",
     "vaul": "^1.1.2",
-    "vite-plugin-enter-dev": "^0.0.20",
+    "vite-plugin-enter-dev": "^0.0.21",
     "xlsx": "^0.18.5",
     "zod": "^4.1.5"
   },
