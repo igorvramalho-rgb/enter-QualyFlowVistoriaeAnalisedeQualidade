@@ -1,0 +1,101 @@
+-- Remoção do módulo Qualy Action (tabela vazia, 0 registros) e retorno da restauração ao conjunto original.
+drop table if exists public.qa_actions;
+drop function if exists public.qa_actions_touch();
+
+create or replace function public.qa_restore_batch(p_batch_id text)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_table text;
+  v_rows jsonb;
+  v_row jsonb;
+  v_count int;
+  v_restored int := 0;
+  v_skipped int := 0;
+  v_tables jsonb := '{}'::jsonb;
+begin
+  if not public.qualyflow_is_manager() then
+    raise exception 'A restauração é permitida apenas ao gestor.' using errcode = '42501';
+  end if;
+
+  if not exists (select 1 from public.qa_archive where batch_id = p_batch_id) then
+    raise exception 'Lote de exclusão não encontrado.';
+  end if;
+
+  foreach v_table in array array['qa_documents', 'qa_document_items', 'qa_cases', 'qa_case_events', 'qa_redo', 'qa_reports']
+  loop
+    select coalesce(jsonb_agg(row_data), '[]'::jsonb)
+      into v_rows
+      from public.qa_archive
+     where batch_id = p_batch_id
+       and table_name = v_table
+       and restored_at is null;
+
+    v_count := 0;
+
+    if jsonb_array_length(v_rows) > 0 then
+      begin
+        execute format(
+          'insert into public.%I select * from jsonb_populate_recordset(null::public.%I, $1) on conflict do nothing',
+          v_table, v_table
+        ) using v_rows;
+        get diagnostics v_count = row_count;
+      exception when others then
+        v_count := 0;
+        for v_row in
+          select row_data
+            from public.qa_archive
+           where batch_id = p_batch_id
+             and table_name = v_table
+             and restored_at is null
+        loop
+          begin
+            execute format(
+              'insert into public.%I select * from public.%I where false',
+              v_table, v_table
+            );
+          exception when others then
+            null;
+          end;
+          begin
+            execute format(
+              'insert into public.%I select * from jsonb_populate_record(null::public.%I, $1) on conflict do nothing',
+              v_table, v_table
+            ) using v_row;
+            get diagnostics v_count = row_count;
+            v_restored := v_restored + v_count;
+          exception when others then
+            v_skipped := v_skipped + 1;
+          end;
+        end loop;
+        v_tables := v_tables || jsonb_build_object(v_table, 0);
+        continue;
+      end;
+    end if;
+
+    v_restored := v_restored + v_count;
+    v_tables := v_tables || jsonb_build_object(v_table, v_count);
+
+    execute format(
+      'update public.qa_archive a
+          set restored_at = now(), restored_by = auth.uid()
+        where a.batch_id = $1
+          and a.table_name = $2
+          and a.restored_at is null
+          and exists (select 1 from public.%I t where t.id = a.row_id)',
+      v_table
+    ) using p_batch_id, v_table;
+  end loop;
+
+  return jsonb_build_object(
+    'status', 'ok',
+    'batchId', p_batch_id,
+    'restored', v_restored,
+    'skipped', v_skipped,
+    'tables', v_tables
+  );
+end;
+$$;

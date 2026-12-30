@@ -5,61 +5,60 @@
 
 @layer base {
   :root {
-    --background: 20 30% 97%;
-    --foreground: 205 48% 12%;
+    --background: 210 40% 98%;
+    --foreground: 222 42% 12%;
 
     --card: 0 0% 100%;
-    --card-foreground: 205 48% 12%;
+    --card-foreground: 222 42% 12%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 205 48% 12%;
+    --popover-foreground: 222 42% 12%;
 
-    /* Azul corporativo — #005691 */
-    --primary: 332 88% 48%;
+    /* Azul-petróleo moderno */
+    --primary: 194 92% 32%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 204 40% 93%;
-    --secondary-foreground: 205 62% 20%;
+    --secondary: 196 38% 93%;
+    --secondary-foreground: 210 62% 18%;
 
-    --muted: 210 22% 93%;
-    --muted-foreground: 210 13% 40%;
+    --muted: 210 24% 94%;
+    --muted-foreground: 215 16% 42%;
 
-    --accent: 24 95% 92%;
-    --accent-foreground: 205 62% 22%;
+    --accent: 187 72% 92%;
+    --accent-foreground: 205 66% 20%;
 
-    --destructive: 0 72% 44%;
+    --destructive: 0 72% 45%;
     --destructive-foreground: 0 0% 100%;
 
-    /* Verde aprovação — #10B981 */
     --success: 160 84% 30%;
     --success-foreground: 0 0% 100%;
 
     --warning: 30 92% 38%;
     --warning-foreground: 0 0% 100%;
 
-    --border: 210 22% 86%;
-    --input: 210 22% 86%;
-    --ring: 332 88% 48%;
+    --border: 212 24% 87%;
+    --input: 212 24% 87%;
+    --ring: 194 92% 32%;
 
-    --radius: 0.65rem;
+    --radius: 0.85rem;
 
     /* Marca */
-    --brand: 204 100% 28%;
-    --brand-deep: 205 72% 16%;
+    --brand: 199 92% 30%;
+    --brand-deep: 218 60% 16%;
     --brand-green: 160 84% 39%;
 
-    --gradient-primary: linear-gradient(135deg, hsl(268 60% 22%) 0%, hsl(332 88% 48%) 52%, hsl(22 95% 55%) 100%);
-    --gradient-subtle: linear-gradient(180deg, hsl(210 30% 99%) 0%, hsl(210 24% 95%) 100%);
-    --shadow-elegant: 0 14px 34px -16px hsl(204 100% 28% / 0.34);
-    --shadow-glow: 0 0 44px hsl(204 95% 45% / 0.18);
+    --gradient-primary: linear-gradient(135deg, hsl(224 62% 22%) 0%, hsl(203 92% 38%) 52%, hsl(172 78% 42%) 100%);
+    --gradient-subtle: linear-gradient(180deg, hsl(210 36% 99%) 0%, hsl(210 26% 95%) 100%);
+    --shadow-elegant: 0 16px 36px -18px hsl(214 80% 24% / 0.32);
+    --shadow-glow: 0 0 44px hsl(194 92% 42% / 0.18);
     --transition-smooth: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
 
     /* Superfícies tecnológicas (vidro, malha, brilho) */
     --glass: 0 0% 100%;
-    --glass-border: 208 32% 84%;
-    --mesh: 205 60% 35%;
+    --glass-border: 202 34% 84%;
+    --mesh: 202 60% 35%;
     --hairline: 210 25% 91%;
-    --glow-primary: 204 100% 45% / 0.26;
+    --glow-primary: 194 92% 42% / 0.26;
     --glow-accent: 160 84% 39% / 0.22;
     --on-brand: 0 0% 100%;
     --logo-plate: 0 0% 100%;
@@ -72,89 +71,88 @@
     --sheet-muted: 220 9% 35%;
 
     /* Gráficos */
-    --chart-1: 204 100% 33%;
+    --chart-1: 194 92% 36%;
     --chart-2: 160 84% 36%;
-    --chart-3: 199 89% 45%;
+    --chart-3: 203 92% 46%;
     --chart-4: 30 92% 48%;
-    --chart-5: 262 62% 55%;
+    --chart-5: 258 74% 58%;
 
-    --sidebar-background: 205 68% 15%;
-    --sidebar-foreground: 205 25% 90%;
-    --sidebar-primary: 199 89% 52%;
-    --sidebar-primary-foreground: 205 72% 12%;
-    --sidebar-accent: 205 55% 22%;
+    --sidebar-background: 220 52% 10%;
+    --sidebar-foreground: 210 24% 90%;
+    --sidebar-primary: 189 94% 60%;
+    --sidebar-primary-foreground: 222 60% 10%;
+    --sidebar-accent: 220 36% 18%;
     --sidebar-accent-foreground: 0 0% 100%;
-    --sidebar-border: 205 45% 26%;
-    --sidebar-ring: 199 89% 52%;
+    --sidebar-border: 220 30% 22%;
+    --sidebar-ring: 189 94% 60%;
   }
 
   .dark {
-    --background: 264 38% 7%;
-    --foreground: 205 20% 94%;
+    --background: 224 44% 6%;
+    --foreground: 210 30% 96%;
 
-    --card: 264 32% 10%;
-    --card-foreground: 205 20% 94%;
+    --card: 224 38% 9%;
+    --card-foreground: 210 30% 96%;
 
-    --popover: 205 40% 10%;
-    --popover-foreground: 205 20% 94%;
+    --popover: 224 40% 9%;
+    --popover-foreground: 210 30% 96%;
 
-    --primary: 332 92% 60%;
-    --primary-foreground: 205 72% 10%;
+    --primary: 189 94% 56%;
+    --primary-foreground: 224 60% 8%;
 
-    --secondary: 205 32% 17%;
-    --secondary-foreground: 205 20% 94%;
+    --secondary: 222 28% 16%;
+    --secondary-foreground: 210 30% 96%;
 
-    --muted: 205 30% 16%;
-    --muted-foreground: 205 16% 68%;
+    --muted: 222 26% 14%;
+    --muted-foreground: 215 18% 68%;
 
-    --accent: 22 90% 24%;
-    --accent-foreground: 205 20% 96%;
+    --accent: 250 68% 22%;
+    --accent-foreground: 210 30% 98%;
 
-    --destructive: 0 68% 52%;
+    --destructive: 0 72% 58%;
     --destructive-foreground: 0 0% 100%;
 
-    --success: 160 72% 42%;
+    --success: 158 72% 46%;
     --success-foreground: 160 90% 8%;
 
-    --warning: 32 92% 54%;
+    --warning: 38 92% 58%;
     --warning-foreground: 30 90% 10%;
 
-    --border: 205 26% 22%;
-    --input: 205 26% 22%;
-    --ring: 332 92% 60%;
+    --border: 222 24% 20%;
+    --input: 222 24% 20%;
+    --ring: 189 94% 56%;
 
-    --brand: 201 90% 46%;
-    --brand-deep: 205 60% 12%;
-    --brand-green: 160 76% 45%;
+    --brand: 189 92% 52%;
+    --brand-deep: 224 50% 12%;
+    --brand-green: 158 76% 46%;
 
-    --gradient-primary: linear-gradient(135deg, hsl(268 62% 16%) 0%, hsl(332 88% 46%) 52%, hsl(22 95% 52%) 100%);
-    --gradient-subtle: linear-gradient(180deg, hsl(205 42% 9%) 0%, hsl(205 38% 12%) 100%);
-    --shadow-elegant: 0 16px 38px -18px hsl(0 0% 0% / 0.7);
-    --shadow-glow: 0 0 44px hsl(201 90% 46% / 0.22);
+    --gradient-primary: linear-gradient(135deg, hsl(248 68% 20%) 0%, hsl(211 92% 46%) 48%, hsl(172 84% 46%) 100%);
+    --gradient-subtle: linear-gradient(180deg, hsl(224 44% 8%) 0%, hsl(224 38% 11%) 100%);
+    --shadow-elegant: 0 18px 44px -20px hsl(0 0% 0% / 0.78);
+    --shadow-glow: 0 0 46px hsl(189 94% 56% / 0.24);
 
-    --glass: 205 38% 13%;
-    --glass-border: 200 45% 32%;
-    --mesh: 199 89% 62%;
-    --hairline: 205 32% 25%;
-    --glow-primary: 201 90% 55% / 0.34;
-    --glow-accent: 160 80% 50% / 0.26;
+    --glass: 224 36% 11%;
+    --glass-border: 200 50% 34%;
+    --mesh: 189 92% 62%;
+    --hairline: 222 26% 22%;
+    --glow-primary: 189 94% 58% / 0.36;
+    --glow-accent: 158 80% 50% / 0.26;
     --on-brand: 0 0% 100%;
 
+    --chart-1: 189 90% 55%;
+    --chart-2: 158 72% 48%;
+    --chart-3: 211 92% 62%;
+    --chart-4: 38 92% 60%;
+    --chart-5: 262 82% 72%;
 
-    --chart-1: 201 90% 50%;
-    --chart-2: 160 72% 45%;
-    --chart-3: 199 89% 60%;
-    --chart-4: 32 92% 58%;
-    --chart-5: 262 70% 68%;
-
-    --sidebar-background: 205 52% 9%;
-    --sidebar-foreground: 205 20% 88%;
-    --sidebar-primary: 201 90% 52%;
-    --sidebar-primary-foreground: 205 72% 10%;
-    --sidebar-accent: 205 40% 17%;
+    --sidebar-background: 224 46% 7%;
+    --sidebar-foreground: 210 24% 90%;
+    --sidebar-primary: 189 94% 58%;
+    --sidebar-primary-foreground: 224 60% 8%;
+    --sidebar-accent: 222 34% 15%;
     --sidebar-accent-foreground: 0 0% 100%;
-    --sidebar-border: 205 30% 20%;
-    --sidebar-ring: 201 90% 52%;
+    --sidebar-border: 222 28% 18%;
+    --sidebar-ring: 189 94% 58%;
   }
 }
 
