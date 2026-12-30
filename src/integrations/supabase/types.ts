@@ -3538,6 +3538,42 @@ export type Database = {
           },
         ]
       }
+      qa_archive: {
+        Row: {
+          batch_id: string
+          deleted_at: string
+          deleted_by: string | null
+          id: string
+          restored_at: string | null
+          restored_by: string | null
+          row_data: Json
+          row_id: string | null
+          table_name: string
+        }
+        Insert: {
+          batch_id: string
+          deleted_at?: string
+          deleted_by?: string | null
+          id?: string
+          restored_at?: string | null
+          restored_by?: string | null
+          row_data: Json
+          row_id?: string | null
+          table_name: string
+        }
+        Update: {
+          batch_id?: string
+          deleted_at?: string
+          deleted_by?: string | null
+          id?: string
+          restored_at?: string | null
+          restored_by?: string | null
+          row_data?: Json
+          row_id?: string | null
+          table_name?: string
+        }
+        Relationships: []
+      }
       qa_case_events: {
         Row: {
           case_id: string
@@ -7142,6 +7178,25 @@ export type Database = {
         Args: { value: string }
         Returns: string
       }
+      qa_clear_scope: {
+        Args: { p_cell?: string; p_cycle_id?: string }
+        Returns: Json
+      }
+      qa_restore_batch: {
+        Args: { p_batch_id: string }
+        Returns: Json
+      }
+      qa_trash_batches: {
+        Args: { p_limit?: number }
+        Returns: {
+          batch_id: string
+          deleted_at: string
+          deleted_by: string
+          pending: number
+          tables: Json
+          total: number
+        }[]
+      }
       qualyflow_is_manager: {
         Args: Record<PropertyKey, never>
         Returns: boolean
@@ -7216,7 +7271,7 @@ export type Database = {
         }
         Relationships: []
       }
-      messages_2026_12_13: {
+      messages_2026_12_29: {
         Row: {
           event: string | null
           extension: string
@@ -7249,7 +7304,7 @@ export type Database = {
         }
         Relationships: []
       }
-      messages_2026_12_14: {
+      messages_2026_12_30: {
         Row: {
           event: string | null
           extension: string
@@ -7282,7 +7337,7 @@ export type Database = {
         }
         Relationships: []
       }
-      messages_2026_12_15: {
+      messages_2026_12_31: {
         Row: {
           event: string | null
           extension: string
@@ -7315,7 +7370,7 @@ export type Database = {
         }
         Relationships: []
       }
-      messages_2026_12_16: {
+      messages_2027_01_01: {
         Row: {
           event: string | null
           extension: string
@@ -7348,7 +7403,7 @@ export type Database = {
         }
         Relationships: []
       }
-      messages_2026_12_17: {
+      messages_2027_01_02: {
         Row: {
           event: string | null
           extension: string

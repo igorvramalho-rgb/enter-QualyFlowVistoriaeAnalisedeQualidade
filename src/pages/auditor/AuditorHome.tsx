@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuditorCounts } from "@/hooks/use-auditor";
 import { AuditorReset } from "@/components/auditor/auditor-reset";
+import { AuditorTrash } from "@/components/auditor/auditor-trash";
 import { cachedCases, fetchCases, type CaseRow } from "@/lib/auditor";
 import { useActiveCycle, useCycles } from "@/lib/cycles";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -146,6 +147,7 @@ export default function AuditorHome() {
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-foreground">Visão geral</h2>
         <div className="flex flex-wrap items-center gap-2">
+          <AuditorTrash onRestored={() => void refresh()} />
           <AuditorReset onCleared={() => void refresh()} />
           <Button
             type="button"

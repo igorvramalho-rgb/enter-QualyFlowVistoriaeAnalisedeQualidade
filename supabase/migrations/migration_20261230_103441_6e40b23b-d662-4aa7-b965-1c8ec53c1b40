@@ -1,0 +1,282 @@
+-- Proteção contra perda de dados do Qualy Auditor:
+-- 1) toda linha excluída das tabelas qa_* é copiada para public.qa_archive na mesma transação;
+-- 2) a limpeza passa a ser uma única transação no servidor (não é enfileirada no modo offline);
+-- 3) o gestor pode restaurar um lote de exclusão pelo aplicativo.
+
+create table if not exists public.qa_archive (
+  id uuid primary key default gen_random_uuid(),
+  batch_id text not null,
+  table_name text not null,
+  row_id uuid,
+  row_data jsonb not null,
+  deleted_at timestamptz not null default now(),
+  deleted_by uuid default auth.uid(),
+  restored_at timestamptz,
+  restored_by uuid
+);
+
+create index if not exists qa_archive_batch_idx on public.qa_archive (batch_id);
+create index if not exists qa_archive_table_idx on public.qa_archive (table_name, restored_at);
+create index if not exists qa_archive_row_idx on public.qa_archive (table_name, row_id);
+
+alter table public.qa_archive enable row level security;
+
+create policy qa_archive_select on public.qa_archive
+  for select to authenticated
+  using (public.qualyflow_is_manager());
+
+create policy qa_archive_update on public.qa_archive
+  for update to authenticated
+  using (public.qualyflow_is_manager())
+  with check (public.qualyflow_is_manager());
+
+-- Sem política de DELETE/INSERT direta: a lixeira só recebe linhas pelo gatilho.
+
+create or replace function public.qa_archive_deleted_row()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_batch text;
+begin
+  v_batch := nullif(current_setting('qa.batch_id', true), '');
+  if v_batch is null then
+    v_batch := 'tx-' || txid_current()::text;
+  end if;
+
+  insert into public.qa_archive (batch_id, table_name, row_id, row_data, deleted_by)
+  values (
+    v_batch,
+    tg_table_name,
+    nullif(to_jsonb(old) ->> 'id', '')::uuid,
+    to_jsonb(old),
+    auth.uid()
+  );
+
+  return old;
+end;
+$$;
+
+revoke all on function public.qa_archive_deleted_row() from public;
+
+create or replace trigger qa_archive_delete after delete on public.qa_cases
+  for each row execute function public.qa_archive_deleted_row();
+create or replace trigger qa_archive_delete after delete on public.qa_case_events
+  for each row execute function public.qa_archive_deleted_row();
+create or replace trigger qa_archive_delete after delete on public.qa_documents
+  for each row execute function public.qa_archive_deleted_row();
+create or replace trigger qa_archive_delete after delete on public.qa_document_items
+  for each row execute function public.qa_archive_deleted_row();
+create or replace trigger qa_archive_delete after delete on public.qa_redo
+  for each row execute function public.qa_archive_deleted_row();
+create or replace trigger qa_archive_delete after delete on public.qa_reports
+  for each row execute function public.qa_archive_deleted_row();
+
+create or replace function public.qa_clear_scope(
+  p_cycle_id uuid default null,
+  p_cell text default null
+)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_batch text := gen_random_uuid()::text;
+  v_case_ids uuid[];
+  v_doc_ids uuid[];
+  v_removed int := 0;
+  v_archived jsonb := '{}'::jsonb;
+begin
+  if not public.qualyflow_is_manager() then
+    raise exception 'A exclusão é permitida apenas ao gestor.' using errcode = '42501';
+  end if;
+
+  perform set_config('qa.batch_id', v_batch, true);
+
+  select coalesce(array_agg(c.id), '{}'::uuid[])
+    into v_case_ids
+    from public.qa_cases c
+   where (p_cycle_id is null or c.cycle_id = p_cycle_id)
+     and (p_cell is null or c.cell = p_cell);
+
+  select coalesce(array_agg(distinct c.document_id), '{}'::uuid[])
+    into v_doc_ids
+    from public.qa_cases c
+   where c.id = any(v_case_ids)
+     and c.document_id is not null;
+
+  if coalesce(array_length(v_case_ids, 1), 0) > 0 then
+    v_removed := array_length(v_case_ids, 1);
+    delete from public.qa_cases where id = any(v_case_ids);
+  end if;
+
+  if coalesce(array_length(v_doc_ids, 1), 0) > 0 then
+    delete from public.qa_documents where id = any(v_doc_ids);
+  end if;
+
+  if p_cycle_id is null and p_cell is null then
+    -- Banco inteiro: remove também sobras sem tratativa.
+    delete from public.qa_case_events;
+    delete from public.qa_reports;
+    delete from public.qa_redo;
+    delete from public.qa_document_items;
+    delete from public.qa_documents;
+  end if;
+
+  select coalesce(jsonb_object_agg(s.table_name, s.total), '{}'::jsonb)
+    into v_archived
+    from (
+      select table_name, count(*)::int as total
+        from public.qa_archive
+       where batch_id = v_batch
+       group by table_name
+    ) s;
+
+  return jsonb_build_object(
+    'status', 'ok',
+    'batchId', v_batch,
+    'removed', v_removed,
+    'archived', v_archived
+  );
+end;
+$$;
+
+revoke all on function public.qa_clear_scope(uuid, text) from public;
+grant execute on function public.qa_clear_scope(uuid, text) to authenticated;
+
+create or replace function public.qa_restore_batch(p_batch_id text)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_table text;
+  v_rows jsonb;
+  v_row jsonb;
+  v_count int;
+  v_restored int := 0;
+  v_skipped int := 0;
+  v_tables jsonb := '{}'::jsonb;
+begin
+  if not public.qualyflow_is_manager() then
+    raise exception 'A restauração é permitida apenas ao gestor.' using errcode = '42501';
+  end if;
+
+  if not exists (select 1 from public.qa_archive where batch_id = p_batch_id) then
+    raise exception 'Lote de exclusão não encontrado.';
+  end if;
+
+  foreach v_table in array array['qa_documents', 'qa_document_items', 'qa_cases', 'qa_case_events', 'qa_redo', 'qa_reports']
+  loop
+    select coalesce(jsonb_agg(row_data), '[]'::jsonb)
+      into v_rows
+      from public.qa_archive
+     where batch_id = p_batch_id
+       and table_name = v_table
+       and restored_at is null;
+
+    v_count := 0;
+
+    if jsonb_array_length(v_rows) > 0 then
+      begin
+        execute format(
+          'insert into public.%I select * from jsonb_populate_recordset(null::public.%I, $1) on conflict do nothing',
+          v_table, v_table
+        ) using v_rows;
+        get diagnostics v_count = row_count;
+      exception when others then
+        -- Dependência ausente ou conflito inesperado: tenta linha a linha.
+        v_count := 0;
+        for v_row in
+          select row_data
+            from public.qa_archive
+           where batch_id = p_batch_id
+             and table_name = v_table
+             and restored_at is null
+        loop
+          begin
+            execute format(
+              'insert into public.%I select * from jsonb_populate_record(null::public.%I, $1) on conflict do nothing',
+              v_table, v_table
+            ) using v_row;
+            get diagnostics v_count = row_count;
+            v_restored := v_restored + v_count;
+          exception when others then
+            v_skipped := v_skipped + 1;
+          end;
+        end loop;
+        v_tables := v_tables || jsonb_build_object(v_table, 0);
+        continue;
+      end;
+    end if;
+
+    v_restored := v_restored + v_count;
+    v_tables := v_tables || jsonb_build_object(v_table, v_count);
+
+    execute format(
+      'update public.qa_archive a
+          set restored_at = now(), restored_by = auth.uid()
+        where a.batch_id = $1
+          and a.table_name = $2
+          and a.restored_at is null
+          and exists (select 1 from public.%I t where t.id = a.row_id)',
+      v_table
+    ) using p_batch_id, v_table;
+  end loop;
+
+  return jsonb_build_object(
+    'status', 'ok',
+    'batchId', p_batch_id,
+    'restored', v_restored,
+    'skipped', v_skipped,
+    'tables', v_tables
+  );
+end;
+$$;
+
+revoke all on function public.qa_restore_batch(text) from public;
+grant execute on function public.qa_restore_batch(text) to authenticated;
+
+create or replace function public.qa_trash_batches(p_limit int default 30)
+returns table (
+  batch_id text,
+  deleted_at timestamptz,
+  deleted_by uuid,
+  total int,
+  pending int,
+  tables jsonb
+)
+language sql
+stable
+security invoker
+set search_path = public
+as $$
+  select
+    t.batch_id,
+    max(t.deleted_at) as deleted_at,
+    max(t.deleted_by::text)::uuid as deleted_by,
+    sum(t.cnt)::int as total,
+    sum(t.pending)::int as pending,
+    jsonb_object_agg(t.table_name, t.cnt) as tables
+  from (
+    select
+      a.batch_id,
+      a.table_name,
+      count(*)::int as cnt,
+      count(*) filter (where a.restored_at is null)::int as pending,
+      max(a.deleted_at) as deleted_at,
+      max(a.deleted_by::text) as deleted_by
+    from public.qa_archive a
+    group by a.batch_id, a.table_name
+  ) t
+  group by t.batch_id
+  order by max(t.deleted_at) desc
+  limit greatest(1, least(coalesce(p_limit, 30), 100));
+$$;
+
+revoke all on function public.qa_trash_batches(int) from public;
+grant execute on function public.qa_trash_batches(int) to authenticated;

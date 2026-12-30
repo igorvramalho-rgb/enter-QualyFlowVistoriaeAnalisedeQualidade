@@ -1,0 +1,49 @@
+-- Cópia de segurança (linha de base) do Qualy Auditor: permite repor registros
+-- ausentes mesmo em um cenário que não passe pelo gatilho de exclusão.
+insert into public.qa_archive (batch_id, table_name, row_id, row_data, deleted_by)
+select 'baseline-2026-12-30', 'qa_documents', d.id, to_jsonb(d), null
+  from public.qa_documents d
+ where not exists (
+   select 1 from public.qa_archive a
+    where a.batch_id = 'baseline-2026-12-30' and a.table_name = 'qa_documents'
+ );
+
+insert into public.qa_archive (batch_id, table_name, row_id, row_data, deleted_by)
+select 'baseline-2026-12-30', 'qa_document_items', i.id, to_jsonb(i), null
+  from public.qa_document_items i
+ where not exists (
+   select 1 from public.qa_archive a
+    where a.batch_id = 'baseline-2026-12-30' and a.table_name = 'qa_document_items'
+ );
+
+insert into public.qa_archive (batch_id, table_name, row_id, row_data, deleted_by)
+select 'baseline-2026-12-30', 'qa_cases', c.id, to_jsonb(c), null
+  from public.qa_cases c
+ where not exists (
+   select 1 from public.qa_archive a
+    where a.batch_id = 'baseline-2026-12-30' and a.table_name = 'qa_cases'
+ );
+
+insert into public.qa_archive (batch_id, table_name, row_id, row_data, deleted_by)
+select 'baseline-2026-12-30', 'qa_case_events', e.id, to_jsonb(e), null
+  from public.qa_case_events e
+ where not exists (
+   select 1 from public.qa_archive a
+    where a.batch_id = 'baseline-2026-12-30' and a.table_name = 'qa_case_events'
+ );
+
+insert into public.qa_archive (batch_id, table_name, row_id, row_data, deleted_by)
+select 'baseline-2026-12-30', 'qa_redo', r.id, to_jsonb(r), null
+  from public.qa_redo r
+ where not exists (
+   select 1 from public.qa_archive a
+    where a.batch_id = 'baseline-2026-12-30' and a.table_name = 'qa_redo'
+ );
+
+insert into public.qa_archive (batch_id, table_name, row_id, row_data, deleted_by)
+select 'baseline-2026-12-30', 'qa_reports', rp.id, to_jsonb(rp), null
+  from public.qa_reports rp
+ where not exists (
+   select 1 from public.qa_archive a
+    where a.batch_id = 'baseline-2026-12-30' and a.table_name = 'qa_reports'
+ );

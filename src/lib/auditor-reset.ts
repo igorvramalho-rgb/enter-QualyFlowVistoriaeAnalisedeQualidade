@@ -7,6 +7,11 @@ import type { CellKey } from "@/lib/auditor";
  * O operador escolhe o **ciclo** e a **célula** que deseja apagar (qualquer
  * combinação). Apaga apenas as tabelas `qa_*`; Analista, Emissor e
  * configurações nunca são tocados.
+ *
+ * Toda exclusão passa por uma única transação no servidor (`qa_clear_scope`):
+ * as linhas são copiadas para a lixeira (`qa_archive`) na mesma transação antes
+ * de sair, e podem ser restauradas depois pelo gestor. Como é uma chamada RPC,
+ * também não entra na fila do modo contingência para ser reenviada depois.
  */
 
 export interface ResetScope {
@@ -25,9 +30,38 @@ export interface AuditorTotals {
   reports: number;
 }
 
+export interface ClearResult {
+  batchId: string;
+  removed: number;
+  archived: Record<string, number>;
+}
+
+export interface TrashBatch {
+  batch_id: string;
+  deleted_at: string;
+  deleted_by: string | null;
+  total: number;
+  pending: number;
+  tables: Record<string, number>;
+}
+
+export interface RestoreResult {
+  batchId: string;
+  restored: number;
+  skipped: number;
+  tables: Record<string, number>;
+}
+
 function fail(error: unknown): never {
   throw error instanceof Error ? error : new Error(String(error));
 }
+
+const untyped = supabase as unknown as {
+  rpc: (
+    name: string,
+    args?: Record<string, unknown>,
+  ) => Promise<{ data: unknown; error: { message?: string } | null }>;
+};
 
 async function contar(tabela: "qa_documents" | "qa_document_items" | "qa_cases" | "qa_case_events" | "qa_redo" | "qa_reports") {
   const { count, error } = await supabase.from(tabela).select("*", { count: "exact", head: true });
@@ -67,72 +101,26 @@ export async function fetchScopeTotal(scope: ResetScope): Promise<number> {
   return count ?? 0;
 }
 
-interface CaseRow {
-  id: string;
-  document_id: string | null;
-}
+/** Apaga apenas a combinação escolhida, guardando tudo na lixeira antes. */
+export async function clearScope(scope: ResetScope): Promise<ClearResult> {
+  const { data, error } = await untyped.rpc("qa_clear_scope", {
+    p_cycle_id: scope.cycleId ?? null,
+    p_cell: scope.cell ?? null,
+  });
 
-async function casosDoEscopo(scope: ResetScope): Promise<CaseRow[]> {
-  let consulta = supabase.from("qa_cases").select("id, document_id");
-
-  if (scope.cycleId) {
-    consulta = consulta.eq("cycle_id", scope.cycleId);
-  }
-  if (scope.cell) {
-    consulta = consulta.eq("cell", scope.cell);
-  }
-
-  const { data, error } = await consulta;
   if (error) {
-    fail(error);
-  }
-  return data ?? [];
-}
-
-const CHUNK = 100;
-
-/** Apaga apenas a combinação escolhida. Devolve quantas FV/OS saíram. */
-export async function clearScope(scope: ResetScope): Promise<number> {
-  const casos = await casosDoEscopo(scope);
-  if (casos.length === 0) {
-    return 0;
+    fail(error.message ? new Error(error.message) : error);
   }
 
-  const caseIds = casos.map((row) => row.id);
-  const docIds = casos.map((row) => row.document_id).filter((id): id is string => Boolean(id));
-
-  const cliente = supabase as unknown as {
-    from: (tabela: string) => {
-      delete: () => { in: (coluna: string, valores: string[]) => Promise<{ error: unknown }> };
-    };
+  const payload = (data ?? {}) as { batchId?: string; removed?: number; archived?: Record<string, number> };
+  const result: ClearResult = {
+    batchId: payload.batchId ?? "",
+    removed: payload.removed ?? 0,
+    archived: payload.archived ?? {},
   };
 
-  const apagar = async (tabela: string, coluna: string, ids: string[]) => {
-    for (let index = 0; index < ids.length; index += CHUNK) {
-      const { error } = await cliente.from(tabela).delete().in(coluna, ids.slice(index, index + CHUNK));
-      if (error) {
-        fail(error);
-      }
-    }
-  };
-
-  await apagar("qa_case_events", "case_id", caseIds);
-  await apagar("qa_reports", "case_id", caseIds);
-  await apagar("qa_redo", "case_id", caseIds);
-  if (docIds.length > 0) {
-    await apagar("qa_document_items", "document_id", docIds);
-  }
-  await apagar("qa_cases", "id", caseIds);
-  if (docIds.length > 0) {
-    await apagar("qa_documents", "id", docIds);
-  }
-
-  // Sem filtro nenhum = banco inteiro: remove também as sobras sem tratativa.
-  if (!scope.cycleId && !scope.cell) {
-    const tabelas = ["qa_case_events", "qa_reports", "qa_redo", "qa_document_items", "qa_documents"];
-    for (const tabela of tabelas) {
-      await supabase.from(tabela as "qa_documents").delete().gte("created_at", "1970-01-01");
-    }
+  if (result.removed === 0) {
+    return result;
   }
 
   const restante = await fetchScopeTotal(scope);
@@ -140,10 +128,34 @@ export async function clearScope(scope: ResetScope): Promise<number> {
     throw new Error("Os registros não foram apagados. A exclusão é permitida apenas ao gestor.");
   }
 
-  return casos.length;
+  return result;
 }
 
-/** Mantido para compatibilidade: limpa todo o módulo. */
+/** Lotes de exclusão guardados na lixeira, do mais recente para o mais antigo. */
+export async function fetchTrashBatches(limit = 30): Promise<TrashBatch[]> {
+  const { data, error } = await untyped.rpc("qa_trash_batches", { p_limit: limit });
+  if (error) {
+    fail(error.message ? new Error(error.message) : error);
+  }
+  return Array.isArray(data) ? (data as TrashBatch[]) : [];
+}
+
+/** Devolve ao Qualy Auditor as linhas de um lote de exclusão. */
+export async function restoreBatch(batchId: string): Promise<RestoreResult> {
+  const { data, error } = await untyped.rpc("qa_restore_batch", { p_batch_id: batchId });
+  if (error) {
+    fail(error.message ? new Error(error.message) : error);
+  }
+  const payload = (data ?? {}) as { restored?: number; skipped?: number; tables?: Record<string, number> };
+  return {
+    batchId,
+    restored: payload.restored ?? 0,
+    skipped: payload.skipped ?? 0,
+    tables: payload.tables ?? {},
+  };
+}
+
+/** Mantido para compatibilidade: limpa todo o módulo (com cópia na lixeira). */
 export async function clearAuditorDatabase(): Promise<void> {
   await clearScope({});
 }

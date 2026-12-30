@@ -74,10 +74,13 @@ export function AuditorReset({
   const confirmar = async () => {
     setBusy(true);
     try {
-      const apagados = await clearScope(escopo());
+      const resultado = await clearScope(escopo());
       invalidateAuditorCache();
       toast.success("Limpeza concluída", {
-        description: `${apagados} FV/OS removida(s).`,
+        description:
+          resultado.removed > 0
+            ? `${resultado.removed} FV/OS movida(s) para a lixeira. Para recuperar, use "Lixeira".`
+            : "Nenhuma FV/OS correspondia ao escopo escolhido.",
       });
       setOpen(false);
       onCleared?.();
@@ -188,8 +191,10 @@ export function AuditorReset({
           </label>
 
           <p className="text-[10px] text-muted-foreground">
-            O que não corresponder aos dois filtros permanece intacto. Os PDFs continuam no
-            armazenamento privado — o aplicativo não tem permissão para excluir arquivos.
+            O que não corresponder aos dois filtros permanece intacto. As FV/OS e os registros
+            apagados vão antes para a Lixeira do Qualy Auditor e podem ser restaurados depois pelo
+            gestor. Os PDFs continuam no armazenamento privado — o aplicativo não tem permissão para
+            excluir arquivos.
           </p>
 
           <DialogFooter>

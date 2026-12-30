@@ -4,6 +4,7 @@ import { Download, Loader2, RefreshCw } from "lucide-react";
 import { AuditorEmpty } from "@/components/auditor/auditor-empty";
 import { AuditorImport } from "@/components/auditor/auditor-import";
 import { AuditorReset } from "@/components/auditor/auditor-reset";
+import { AuditorTrash } from "@/components/auditor/auditor-trash";
 import { AuditorShell } from "@/components/auditor/auditor-shell";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -204,6 +205,12 @@ export default function AuditorCelula() {
             <AuditorImport
               cell={cellKey}
               onSaved={() => {
+                invalidateAuditorCache();
+                void load();
+              }}
+            />
+            <AuditorTrash
+              onRestored={() => {
                 invalidateAuditorCache();
                 void load();
               }}
