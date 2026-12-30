@@ -1,4 +1,4 @@
-import { Archive, FileOutput, FileText, Images, ShieldCheck, Users, type LucideIcon } from "lucide-react";
+import { Archive, FileText, Images, ShieldCheck, Users, type LucideIcon } from "lucide-react";
 
 export interface NavItem {
   to: string;
@@ -21,12 +21,6 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Qualy Auditor",
     description: "Inteligência de fiscalização",
     icon: ShieldCheck,
-  },
-  {
-    to: "/emissao",
-    label: "Mesa de Emissão",
-    description: "Fila, busca e prontidão dos relatórios",
-    icon: FileOutput,
   },
   {
     to: "/usuarios",

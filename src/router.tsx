@@ -17,7 +17,6 @@ const AuditorDuplicados = lazy(() => import("./pages/auditor/AuditorDuplicados")
 const AuditorCaso = lazy(() => import("./pages/auditor/AuditorCaso"));
 const AuditorRelatorioEditor = lazy(() => import("./pages/auditor/AuditorRelatorioEditor"));
 const RelatorioBi = lazy(() => import("./pages/RelatorioBi"));
-const MesaEmissao = lazy(() => import("./pages/MesaEmissao"));
 const Emissor = lazy(() => import("./pages/Emissor"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
@@ -132,15 +131,6 @@ export const routers = [
         element: (
           <Suspense fallback={<RouteFallback />}>
             <AuditorBi />
-          </Suspense>
-        ),
-      },
-      {
-        path: "emissao",
-        name: "emissao",
-        element: (
-          <Suspense fallback={<RouteFallback />}>
-            <MesaEmissao />
           </Suspense>
         ),
       },
