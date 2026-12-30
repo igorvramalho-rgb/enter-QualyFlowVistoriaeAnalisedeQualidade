@@ -16,14 +16,8 @@ const AuditorAnalises = lazy(() => import("./pages/auditor/AuditorAnalises"));
 const AuditorDuplicados = lazy(() => import("./pages/auditor/AuditorDuplicados"));
 const AuditorCaso = lazy(() => import("./pages/auditor/AuditorCaso"));
 const AuditorRelatorioEditor = lazy(() => import("./pages/auditor/AuditorRelatorioEditor"));
-const SstFoundation = lazy(() => import("./pages/sst/SstFoundation"));
-const SstTechnical = lazy(() => import("./pages/sst/SstTechnical"));
-const SstOperations = lazy(() => import("./pages/sst/SstOperations"));
-const SstManagement = lazy(() => import("./pages/sst/SstManagement"));
-const SstLibrary = lazy(() => import("./pages/sst/SstLibrary"));
-const SstDocuments = lazy(() => import("./pages/sst/SstDocuments"));
-const SstDocumentEditor = lazy(() => import("./pages/sst/SstDocumentEditor"));
 const RelatorioBi = lazy(() => import("./pages/RelatorioBi"));
+const QualyAction = lazy(() => import("./pages/QualyAction"));
 const Emissor = lazy(() => import("./pages/Emissor"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
@@ -142,65 +136,11 @@ export const routers = [
         ),
       },
       {
-        path: "sst",
-        name: "sst",
+        path: "acoes",
+        name: "acoes",
         element: (
           <Suspense fallback={<RouteFallback />}>
-            <SstFoundation />
-          </Suspense>
-        ),
-      },
-      {
-        path: "sst/tecnico",
-        name: "sst-tecnico",
-        element: (
-          <Suspense fallback={<RouteFallback />}>
-            <SstTechnical />
-          </Suspense>
-        ),
-      },
-      {
-        path: "sst/operacao",
-        name: "sst-operacao",
-        element: (
-          <Suspense fallback={<RouteFallback />}>
-            <SstOperations />
-          </Suspense>
-        ),
-      },
-      {
-        path: "sst/gestao",
-        name: "sst-gestao",
-        element: (
-          <Suspense fallback={<RouteFallback />}>
-            <SstManagement />
-          </Suspense>
-        ),
-      },
-      {
-        path: "sst/biblioteca",
-        name: "sst-biblioteca",
-        element: (
-          <Suspense fallback={<RouteFallback />}>
-            <SstLibrary />
-          </Suspense>
-        ),
-      },
-      {
-        path: "sst/documentos",
-        name: "sst-documentos",
-        element: (
-          <Suspense fallback={<RouteFallback />}>
-            <SstDocuments />
-          </Suspense>
-        ),
-      },
-      {
-        path: "sst/documentos/:documentId",
-        name: "sst-documento",
-        element: (
-          <Suspense fallback={<RouteFallback />}>
-            <SstDocumentEditor />
+            <QualyAction />
           </Suspense>
         ),
       },

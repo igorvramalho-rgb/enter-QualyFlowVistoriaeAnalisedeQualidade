@@ -1,0 +1,157 @@
+-- Novo módulo Qualy Action: planos de ação (5W2H) ligados ao Qualy Auditor.
+-- Exclusões também são arquivadas na lixeira (qa_archive).
+
+create table if not exists public.qa_actions (
+  id uuid primary key default gen_random_uuid(),
+  cycle_id uuid references public.qa_cycles(id) on delete set null,
+  case_id uuid references public.qa_cases(id) on delete set null,
+  item_code text,
+  item_description text,
+  title text not null,
+  problem text,
+  root_cause text,
+  what text,
+  why text,
+  place text,
+  who text,
+  how text,
+  cost text,
+  priority text not null default 'media' check (priority in ('baixa', 'media', 'alta', 'critica')),
+  status text not null default 'aberta' check (status in ('aberta', 'em_andamento', 'concluida', 'cancelada')),
+  start_date date,
+  due_date date,
+  completed_at timestamptz,
+  evidence text,
+  created_by uuid default auth.uid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create index if not exists qa_actions_status_idx on public.qa_actions (status, due_date);
+create index if not exists qa_actions_cycle_idx on public.qa_actions (cycle_id);
+
+alter table public.qa_actions enable row level security;
+
+create policy qa_actions_select on public.qa_actions
+  for select to authenticated
+  using (auth.uid() is not null);
+
+create policy qa_actions_insert on public.qa_actions
+  for insert to authenticated
+  with check (auth.uid() is not null);
+
+create policy qa_actions_update on public.qa_actions
+  for update to authenticated
+  using (auth.uid() is not null)
+  with check (auth.uid() is not null);
+
+create policy qa_actions_delete on public.qa_actions
+  for delete to authenticated
+  using (public.qualyflow_is_manager());
+
+create or replace function public.qa_actions_touch()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  new.updated_at = now();
+  return new;
+end;
+$$;
+
+create or replace trigger qa_actions_touch before update on public.qa_actions
+  for each row execute function public.qa_actions_touch();
+
+create or replace trigger qa_archive_delete after delete on public.qa_actions
+  for each row execute function public.qa_archive_deleted_row();
+
+create or replace function public.qa_restore_batch(p_batch_id text)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_table text;
+  v_rows jsonb;
+  v_row jsonb;
+  v_count int;
+  v_restored int := 0;
+  v_skipped int := 0;
+  v_tables jsonb := '{}'::jsonb;
+begin
+  if not public.qualyflow_is_manager() then
+    raise exception 'A restauração é permitida apenas ao gestor.' using errcode = '42501';
+  end if;
+
+  if not exists (select 1 from public.qa_archive where batch_id = p_batch_id) then
+    raise exception 'Lote de exclusão não encontrado.';
+  end if;
+
+  foreach v_table in array array['qa_documents', 'qa_document_items', 'qa_cases', 'qa_actions', 'qa_case_events', 'qa_redo', 'qa_reports']
+  loop
+    select coalesce(jsonb_agg(row_data), '[]'::jsonb)
+      into v_rows
+      from public.qa_archive
+     where batch_id = p_batch_id
+       and table_name = v_table
+       and restored_at is null;
+
+    v_count := 0;
+
+    if jsonb_array_length(v_rows) > 0 then
+      begin
+        execute format(
+          'insert into public.%I select * from jsonb_populate_recordset(null::public.%I, $1) on conflict do nothing',
+          v_table, v_table
+        ) using v_rows;
+        get diagnostics v_count = row_count;
+      exception when others then
+        v_count := 0;
+        for v_row in
+          select row_data
+            from public.qa_archive
+           where batch_id = p_batch_id
+             and table_name = v_table
+             and restored_at is null
+        loop
+          begin
+            execute format(
+              'insert into public.%I select * from jsonb_populate_record(null::public.%I, $1) on conflict do nothing',
+              v_table, v_table
+            ) using v_row;
+            get diagnostics v_count = row_count;
+            v_restored := v_restored + v_count;
+          exception when others then
+            v_skipped := v_skipped + 1;
+          end;
+        end loop;
+        v_tables := v_tables || jsonb_build_object(v_table, 0);
+        continue;
+      end;
+    end if;
+
+    v_restored := v_restored + v_count;
+    v_tables := v_tables || jsonb_build_object(v_table, v_count);
+
+    execute format(
+      'update public.qa_archive a
+          set restored_at = now(), restored_by = auth.uid()
+        where a.batch_id = $1
+          and a.table_name = $2
+          and a.restored_at is null
+          and exists (select 1 from public.%I t where t.id = a.row_id)',
+      v_table
+    ) using p_batch_id, v_table;
+  end loop;
+
+  return jsonb_build_object(
+    'status', 'ok',
+    'batchId', p_batch_id,
+    'restored', v_restored,
+    'skipped', v_skipped,
+    'tables', v_tables
+  );
+end;
+$$;

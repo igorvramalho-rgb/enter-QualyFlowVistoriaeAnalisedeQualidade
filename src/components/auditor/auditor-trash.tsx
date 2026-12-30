@@ -21,6 +21,7 @@ const TABELA_LABEL: Record<string, string> = {
   qa_case_events: "Histórico",
   qa_redo: "Refazer",
   qa_reports: "Relatórios",
+  qa_actions: "Planos de ação",
 };
 
 function formatarData(valor: string): string {

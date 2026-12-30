@@ -1,7 +1,6 @@
 import { NavLink } from "react-router-dom";
 import { NAV_ITEMS } from "@/components/layout/nav-items";
 import { useAuth } from "@/hooks/auth-context";
-import { useSstAccess } from "@/hooks/use-sst-access";
 import { cn } from "@/lib/utils";
 
 interface AppSidebarProps {
@@ -10,10 +9,8 @@ interface AppSidebarProps {
 
 export function AppSidebar({ onNavigate }: AppSidebarProps) {
   const { profile } = useAuth();
-  const { hasAccess: sstAccess } = useSstAccess();
   const items = NAV_ITEMS.filter((item) => {
     if (item.gestorOnly && profile?.role !== "gestor") return false;
-    if (item.module === "sst" && profile?.role !== "gestor" && !sstAccess) return false;
     return true;
   });
 
