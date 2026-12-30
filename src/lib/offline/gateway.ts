@@ -16,7 +16,7 @@ import { isCloudDown, readCachedProfile, setCloudDown } from "@/lib/offline-acce
 
 const nativeFetch = window.fetch.bind(window);
 
-const SNAPSHOT_TABLES = [
+export const SNAPSHOT_TABLES = [
   "qa_cases",
   "qa_documents",
   "qa_document_items",
@@ -433,7 +433,7 @@ async function snapshotTable(table: string, token: string): Promise<boolean> {
 
   const collected: Record<string, unknown>[] = [];
 
-  for (let offset = 0; offset < 20000; offset += 500) {    params.set("offset", String(offset));
+  for (let offset = 0; offset < 60000; offset += 500) {    params.set("offset", String(offset));
     params.set("limit", "500");
     const request = new Request(`${backendUrl}/rest/v1/${table}?${params.toString()}`, {
       headers: {
@@ -1148,6 +1148,20 @@ function install(): void {
 }
 
 install();
+
+/** Atualiza a cópia local a partir da nuvem se ela estiver antiga e houver conexão. */
+export async function garantirSnapshotRecente(limiteMs = 5 * 60_000): Promise<void> {
+  if (offline || snapshotting) {
+    return;
+  }
+  if (Date.now() - lastSnapshotAt < limiteMs) {
+    return;
+  }
+  if ((await listOutbox()).length > 0) {
+    return;
+  }
+  await refreshSnapshot(true);
+}
 
 export function startOfflineServices(): void {
   if (!ready) {

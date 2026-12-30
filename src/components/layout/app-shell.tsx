@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { CloudOff, HardDriveDownload, LogOut, Menu, ShieldCheck } from "lucide-react";
+import { CloudOff, FolderOpen, HardDriveDownload, LogOut, Menu, ShieldCheck } from "lucide-react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { AppFooter } from "@/components/layout/app-footer";
 import { AppSidebar } from "@/components/layout/app-sidebar";
@@ -16,6 +16,8 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { JarvisIntro } from "@/components/auth/jarvis-intro";
 import { isCloudDown, subscribeCloudDown } from "@/lib/offline-access";
 import { offlineRuntime, subscribeOfflineRuntime, startOfflineServices, syncNow } from "@/lib/offline/gateway";
+import { iniciarPastaLocal } from "@/lib/local-folder";
+import { usePastaLocalStatus } from "@/hooks/use-local-folder";
 
 export default function AppShell() {
   const location = useLocation();
@@ -24,6 +26,7 @@ export default function AppShell() {
   const [introOpen, setIntroOpen] = useState(false);
   const nuvemIndisponivel = useSyncExternalStore(subscribeCloudDown, isCloudDown, isCloudDown);
   const contingencia = useSyncExternalStore(subscribeOfflineRuntime, offlineRuntime, offlineRuntime);
+  const pastaLocal = usePastaLocalStatus();
   const { user, profile, loading, profileLoading, signOut } = useAuth();
   const [sincronizando, setSincronizando] = useState(false);
   const servicosIniciados = useRef(false);
@@ -32,6 +35,7 @@ export default function AppShell() {
     if (profile?.status === "ativo" && !servicosIniciados.current) {
       servicosIniciados.current = true;
       startOfflineServices();
+      iniciarPastaLocal();
     }
   }, [profile?.status]);
 
@@ -172,6 +176,22 @@ export default function AppShell() {
                     })}`
                   : "Preparando cópia local"}
               </span>
+              {pastaLocal.nome && pastaLocal.permissao === "granted" && (
+                <span
+                  className="chip-tech max-w-[210px] truncate"
+                  title={`Pasta local "${pastaLocal.nome}" — cópia automática dos dados e arquivos em cache.`}
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-primary" />
+                  {`Pasta ${pastaLocal.nome}${
+                    pastaLocal.ultimaGravacao
+                      ? ` ${new Date(pastaLocal.ultimaGravacao).toLocaleTimeString("pt-BR", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}`
+                      : ""
+                  }`}
+                </span>
+              )}
             </div>
 
             <ThemeToggle />
