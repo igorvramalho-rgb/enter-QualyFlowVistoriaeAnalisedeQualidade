@@ -17,6 +17,10 @@ export interface BiCell {
 
 export interface BiPdfData {
   periodo: string;
+  /** Ciclo de tratativa a que o relatório se refere (ex.: Pós 60). */
+  ciclo?: string;
+  /** Período do ciclo (início e fim), quando cadastrado. */
+  cicloPeriodo?: string;
   /** Data de início da medição (editável antes de gerar). */
   medicaoInicio: string;
   totalUnicas: number;
@@ -155,12 +159,32 @@ export function buildBiPdf(data: BiPdfData): jsPDF {
   doc.setFontSize(7.5);
   doc.text("FV/OS", W - M, 30, { align: "right" });
 
+  const cicloTexto = [data.ciclo, data.cicloPeriodo].filter(Boolean).join(" · ");
+  const temCiclo = cicloTexto.length > 0;
+
   doc.setFontSize(7.5);
   ink(doc, [203, 213, 225]);
-  doc.text(`PERÍODO DE EMISSÃO: ${data.periodo}`, W - M, 38, { align: "right" });
-  doc.text(`MEDIÇÃO INICIADA EM ${data.medicaoInicio}`, W - M, 43, { align: "right" });
+  if (temCiclo) {
+    let linhaCiclo = `CICLO: ${cicloTexto.toUpperCase()}`;
+    const larguraMaximaCiclo = 120;
+    while (linhaCiclo.length > 8 && doc.getTextWidth(linhaCiclo) > larguraMaximaCiclo) {
+      linhaCiclo = linhaCiclo.slice(0, -1);
+    }
+    if (!linhaCiclo.endsWith(cicloTexto.toUpperCase())) {
+      linhaCiclo = `${linhaCiclo.trimEnd()}...`;
+    }
+    doc.setFont("helvetica", "bold");
+    doc.text(linhaCiclo, W - M, 36.2, { align: "right" });
+    doc.setFont("helvetica", "normal");
+  }
+  doc.text(`PERÍODO DE EMISSÃO: ${data.periodo}`, W - M, temCiclo ? 40.5 : 38, {
+    align: "right",
+  });
+  doc.text(`MEDIÇÃO INICIADA EM ${data.medicaoInicio}`, W - M, temCiclo ? 44.5 : 43, {
+    align: "right",
+  });
   ink(doc, [148, 163, 184]);
-  doc.text("VILA MARIA E SANTANA", W - M, 47.5, { align: "right" });
+  doc.text("VILA MARIA E SANTANA", W - M, temCiclo ? 48.5 : 47.5, { align: "right" });
 
   // Cartões das células (3 por linha, quantas linhas forem necessárias)
   let y = 62;

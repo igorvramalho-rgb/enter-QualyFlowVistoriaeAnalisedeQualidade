@@ -57,7 +57,7 @@ import {
 import { savePdfBlob } from "@/lib/report-export";
 import { buildAuditorWorkbook } from "@/lib/auditor-bi-excel";
 import { buildAddressIndex } from "@/lib/address-index";
-import { useActiveCycle } from "@/lib/cycles";
+import { useActiveCycle, useCycles } from "@/lib/cycles";
 import { fetchCycleComparison, type CycleStat } from "@/lib/cycle-compare";
 import { buildBiPdf, type BiCell } from "@/lib/auditor-bi-pdf";
 import { downloadCsv } from "@/lib/csv";
@@ -228,6 +228,7 @@ function buildBiReportSnapshot(
 
 export default function AuditorBi() {
   const ciclo = useActiveCycle();
+  const ciclos = useCycles();
   const [cases, setCases] = useState<CaseRow[]>(() => cachedCases() ?? []);
   const [redo, setRedo] = useState<AuditorRedo[]>([]);
   const [reports, setReports] = useState<AuditorReport[]>([]);
@@ -424,6 +425,15 @@ export default function AuditorBi() {
 
   const medicaoLabel = medicaoInicio ? formatDateBR(medicaoInicio) : "não informada";
 
+  const cicloAtivoRegistro = ciclos.find((item) => item.id === ciclo) ?? null;
+  const cicloLabel = cicloAtivoRegistro?.name ?? (ciclo ? "Ciclo não identificado" : "Todos os ciclos");
+  const cicloPeriodo =
+    cicloAtivoRegistro && (cicloAtivoRegistro.startDate || cicloAtivoRegistro.endDate)
+      ? `${cicloAtivoRegistro.startDate ? formatDateBR(cicloAtivoRegistro.startDate) : "?"} a ${
+          cicloAtivoRegistro.endDate ? formatDateBR(cicloAtivoRegistro.endDate) : "?"
+        }`
+      : "";
+
   const exportarCsv = () => {
     downloadCsv(
       `qualy-auditor-bi-${new Date().toISOString().slice(0, 10)}.csv`,
@@ -545,6 +555,8 @@ export default function AuditorBi() {
 
       const doc = buildBiPdf({
         periodo: selectedCells ? periodoLabel : "Ciclo completo",
+        ciclo: cicloLabel,
+        cicloPeriodo,
         totalUnicas: snapshot.unicas,
         cells: snapshot.cells,
         motivos: snapshot.motivos,
