@@ -496,7 +496,7 @@ export default function AuditorBi() {
         leitura: snapshot.resumo,
         periodo: selectedCells ? periodoLabel : "Ciclo completo",
         medicao: medicaoLabel,
-        emitidoEm: emissao.toLocaleString("pt-BR"),
+        emitidoEm: formatDateBR(emissao),
         kpis: snapshot.kpis,
         cells: snapshot.cells.map((cell) => ({
           key: cell.key as CellKey,
@@ -563,7 +563,7 @@ export default function AuditorBi() {
         resumo: snapshot.resumo,
         conclusao: snapshot.conclusao,
         medicaoInicio: medicaoLabel,
-        emitidoEm: new Date().toLocaleString("pt-BR"),
+        emitidoEm: formatDateBR(new Date()),
       });
 
       const blob = doc.output("blob");
